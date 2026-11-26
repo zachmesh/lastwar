@@ -28,3 +28,7 @@ with no session or a concluded assignment), the policy from `TEAM.yaml` `coordin
 Output holds seat keys, the first 16 characters of a session id, model names and states: no token, cookie, URL or relay output.
 Spawn a seat with `_tools_/spawn-seat/`, never a bare `session-relay spawn`. Tests use `fake_relay.py` (`SESSION_RELAY_MODULE`):
 `python3 -m unittest discover -s _tools_/model-guard`.
+
+Under TEAM.yaml `coordination.execution.harness: claude-code` (OD-20261126-03) it checks the committed `.claude/settings.json`
+and reads each seat's model and effort from its transcript through [claude-seats](../claude-seats/INDEX.md); `--apply` fixes nothing
+there (a Claude Code session's model is set inside it), so drift is reported and unfixed.

@@ -14,6 +14,13 @@ spawn step failed, or the model cannot be read. On success it prints the new ses
 no token, cookie, URL or relay output. Exit 0 spawned and verified, 1 spawned but not verified (the id is still printed) or the
 spawn failed, 2 the policy keys or an argument are unusable. The relay is `~/dtadpole/reflection/_tools_/session-relay/
 session-relay.py` unless SESSION_RELAY_MODULE names another file (the tests do).
+
+HARNESS (OD-20261126-03). TEAM.yaml `coordination.execution.harness` picks where a seat starts: `dsh` (the default, the path
+above) or `claude-code`. Under `claude-code` the seat starts as a named background Claude Code session in the workspace through
+`_tools_/claude-seats/claude_seats.py` with `--model` and `--effort` fixed from the policy (the committed `.claude/settings.json`
+must agree, or nothing starts), and the model and effort of its first turn are READ BACK from its transcript. A Claude Code
+session's model cannot be switched from outside, so a difference is a loud failure naming the session to stop; there is no
+selectModel step. The id printed is `session-<uuid>`, the form TEAM.yaml keeps.
 """
 from __future__ import annotations
 
@@ -97,6 +104,71 @@ def differs(model: dict, policy: dict) -> list[str]:
     return out
 
 
+def load_claude_seats():
+    path = HERE.parent / "claude-seats" / "claude_seats.py"
+    spec = importlib.util.spec_from_file_location("claude_seats_for_spawn", path)
+    module = importlib.util.module_from_spec(spec)
+    sys.modules["claude_seats_for_spawn"] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+def harness_of(team: Path) -> str:
+    try:
+        data = yaml.safe_load(team.read_text(encoding="utf-8")) or {}
+    except (OSError, yaml.YAMLError):
+        return "dsh"
+    return str((((data.get("coordination") or {}).get("execution") or {}).get("harness")) or "dsh").strip()
+
+
+def spawn_claude_code(a, team: Path, policy: dict, workspace: Path) -> int:
+    seats = load_claude_seats()
+    try:
+        problems = seats.settings_check(team, workspace)
+    except seats.Usage as exc:
+        problems = [str(exc)]
+    if problems:
+        for problem in problems:
+            print(f"spawn_seat: {scrub(problem)}: fix .claude/settings.json first; nothing was started", file=sys.stderr)
+        return 2
+    if a.goal_file:
+        print("spawn_seat: --goal-file has no Claude Code counterpart; put the goal in the prompt file", file=sys.stderr)
+        return 2
+    prompt = Path(a.prompt_file).expanduser().read_text(encoding="utf-8") if a.prompt_file else "Read _seats_/SEAT-PROTOCOL.md."
+    if a.dry_run:
+        print(f"would start {a.title!r} as a Claude Code session in {workspace} on {policy['model']} {policy['effort']}")
+        return 0
+    try:
+        sid = seats.spawn(a.title, prompt, workspace, policy)
+    except (RuntimeError, seats.Usage) as exc:
+        print(f"spawn_seat: FAILED: the session did not start: {scrub(exc)[:160]}", file=sys.stderr)
+        return 1
+    print(f"session {sid}")
+    view, last = None, "no attempt"
+    for n in range(max(1, a.settle_attempts)):
+        try:
+            view = seats.inspect(sid)
+            if (view.get("model") or {}).get("model"):
+                break
+            last = "no assistant turn yet" if view.get("listed") else "Claude Code does not list the session"
+        except seats.Usage as exc:
+            last = scrub(exc)[:120]
+        view = None
+        if n + 1 < a.settle_attempts:
+            time.sleep(a.settle_seconds)
+    if view is None:
+        print(f"spawn_seat: FAILED: the model could not be read back ({last}); check it with claude_seats.py inspect", file=sys.stderr)
+        return 1
+    model = view["model"]
+    print(f"model {model.get('model')} {model.get('reasoningEffort')} (read back)")
+    wrong = seats.drift(view, policy)
+    if wrong:
+        print(f"spawn_seat: FAILED: model differs: {'; '.join(wrong)} (policy {policy['model']} {policy['effort']}); "
+              f"stop it with `claude stop {sid.removeprefix('session-')}` and start it again", file=sys.stderr)
+        return 1
+    return 0
+
+
 def main(argv=None) -> int:
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--title", required=True)
@@ -105,17 +177,22 @@ def main(argv=None) -> int:
     p.add_argument("--workspace", help="folder to open the seat in (default: the repository holding TEAM.yaml)")
     p.add_argument("--team", default=str(HERE.parent.parent / "TEAM.yaml"), help="the roster holding the policy keys")
     p.add_argument("--dry-run", action="store_true", help="print the fixed policy and stop; spawn nothing")
-    p.add_argument("--settle-attempts", type=int, default=4, help="read-back attempts after the spawn")
-    p.add_argument("--settle-seconds", type=float, default=2.0, help="pause between read-back attempts")
+    p.add_argument("--settle-attempts", type=int, default=None, help="read-back attempts after the spawn (dsh 4, claude-code 20)")
+    p.add_argument("--settle-seconds", type=float, default=None, help="pause between read-back attempts (dsh 2, claude-code 3)")
     a = p.parse_args(argv)
     try:
         team = Path(a.team)
+        claude = harness_of(team) == "claude-code"
+        a.settle_attempts = a.settle_attempts if a.settle_attempts is not None else (20 if claude else 4)
+        a.settle_seconds = a.settle_seconds if a.settle_seconds is not None else (3.0 if claude else 2.0)
         policy = load_policy(team)
         for name in ("prompt_file", "goal_file"):
             path = getattr(a, name)
             if path and not Path(path).expanduser().is_file():
                 raise Usage(f"--{name.replace('_', '-')} {path} is not a file")
         workspace = Path(a.workspace or team.resolve().parent).expanduser()
+        if harness_of(team) == "claude-code":
+            return spawn_claude_code(a, team, policy, workspace)
         if a.dry_run:
             print(f"would spawn {a.title!r} in {workspace} on {policy['model']} {policy['effort']} {policy['provider']}")
             return 0

@@ -1,0 +1,25 @@
+path,what it sets or assumes,action,phase
+TEAM.yaml coordination.execution,approved_model approved_effort approved_provider,claude-haiku-5-5 and xhigh; harness key added (dsh until cutover),0
+TEAM.yaml seats and steward,DSH session ids and session_started; Steer A as steward,new ids in the one cutover commit; steward becomes the Steer session,3
+TEAM.yaml coordination.execution.loop_schedule_id,DSH schedule-53b1277f on the coordinator,replaced by the new coordinator's schedule at cutover,3
+TEAM.yaml runtime,dsh (reflection schema allows dsh or agentcloud),kept with a declared exception until reflection adds claude-code,0
+.claude/settings.json,new: model and effortLevel for every Claude Code session in the folder,added,0
+_tools_/claude-seats/,new: start list and inspect Claude Code seats from their transcripts,added with tests,0
+_tools_/spawn-seat/spawn_seat.py,session-relay spawn and selectModel,claude-code path behind the harness key,0
+_tools_/model-guard/model_guard.py,session-relay inspect and selectModel; Steer A runs it hourly,claude-code path (settings plus transcript read-back); run by the coordinator tick and the watchdog,0
+_tools_/strategist-health/strategist_health.py,session-relay inspect --runtime dsh,reads claude-seats inspect under claude-code,0
+_tools_/tcc-who/tcc_who.py,names the DSH host among a process's parents,unchanged; add the Claude app as a host when the first Claude Code seat runs a Python child,after 3
+_tools_/home-glob-check/home_glob_check.py,~/.dsh/AGENTS.md named roots,unchanged; ~/.claude/projects is one named root used by claude-seats,0
+_tools_/cu_bridge.py,--model claude-gateway/<model> for the computer-use run,unchanged code; the run model follows gate G6,1
+_seats_/coordinator/duties.md,routine runs on claude-gateway; reconcile with DSH sessions; Steward board check,run model per G6; reconcile with claude_seats.py list after cutover,1 and 3
+_seats_/coordinator/handover.md,DSH schedule ids and Steer A and Steer B ids,rewritten by the new coordinator at cutover,3
+_seats_/SEAT-PROTOCOL.md,respawn through spawn_seat.py and session-relay inspect,read-back line names both harnesses,0
+_seats_/*/bootstrap.md,Work in /Users/zhenchen/zachmesh/lastwar; do not create a schedule,unchanged; the coordinator alone creates schedules,none
+_seats_/integrator/handover.md,model line,updated,0
+_conventions_/local-conventions/team-organization-sections/model-policy.md,Sonnet 5.5 at high; selectModel read-back,Haiku 5.5 at xhigh; both read-backs,0
+_conventions_/local-conventions/team-organization-sections/8-migration-from.md,session-relay spawn command,model and effort flags updated; superseded by these entries at cutover,0
+_conventions_/local-conventions/team-organization-sections/3-the-clock.md,coordinator wakes seats with session-relay send,Claude Code messages after cutover (gate G3); article left as history,3
+_conventions_/local-conventions/team-organization-sections/app-approval.md,session death replaced through the DSH client RPC,spawn_seat.py under claude-code after cutover,3
+_conventions_/local-conventions/continuous-play-team-sections/4-establishment-in.md,establishment in DSH,history; these entries describe the Claude Code establishment,3
+_conventions_/local-conventions/continuous-play-team-sections/5-computer-use.md,computer-use MCP through cu_bridge.py,unchanged; desktop computer use is not a second input path,none
+_records_/retro/owner-decisions-log/od-20261126-03.md,new: the owner's request,added,0

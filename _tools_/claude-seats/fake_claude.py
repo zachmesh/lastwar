@@ -1,0 +1,49 @@
+#!/usr/bin/env python3
+"""A stand-in for the `claude` command in the claude-seats, spawn-seat and model-guard tests. `agents --json --all` prints the
+sessions in FAKE_CLAUDE_STATE; a `--bg` start records its arguments and, unless FAKE_CLAUDE_MODE says otherwise, writes one
+assistant turn into the transcript under CLAUDE_PROJECTS_DIR with the model and effort it was given."""
+import json
+import os
+import re
+import sys
+from pathlib import Path
+
+STATE = Path(os.environ["FAKE_CLAUDE_STATE"])
+MODE = os.environ.get("FAKE_CLAUDE_MODE", "ok")
+
+
+def load():
+    return json.loads(STATE.read_text()) if STATE.exists() else {"calls": [], "agents": []}
+
+
+def main(argv):
+    state = load()
+    if argv[:1] == ["agents"]:
+        if MODE == "agents-broken":
+            print("not json")
+            return 0
+        print(json.dumps(state["agents"]))
+        return 0
+    opts = dict(zip(argv[0::1], argv[1::1]))
+    state["calls"].append({"argv": argv[:-1], "prompt_chars": len(argv[-1]), "cwd": os.getcwd()})
+    if MODE == "start-fails":
+        STATE.write_text(json.dumps(state))
+        return 3
+    sid = opts["--session-id"]
+    model, effort = opts["--model"], opts["--effort"]
+    if MODE == "drift":
+        model, effort = "claude-opus-5-5", "medium"
+    state["agents"].append({"pid": 1, "cwd": os.getcwd(), "kind": "background", "startedAt": 0, "sessionId": sid,
+                            "name": opts["--name"], "status": "busy"})
+    if MODE != "no-turn":
+        folder = Path(os.environ["CLAUDE_PROJECTS_DIR"]) / re.sub(r"[^A-Za-z0-9]", "-", str(Path.cwd().resolve()))
+        folder.mkdir(parents=True, exist_ok=True)
+        row = {"type": "assistant", "sessionId": sid, "effort": effort, "timestamp": "2026-11-26T21:00:00.000Z",
+               "message": {"model": model, "usage": {"input_tokens": 10, "cache_read_input_tokens": 90000, "output_tokens": 5}}}
+        (folder / f"{sid}.jsonl").write_text('{"type":"user"}\nnot json\n' + json.dumps(row) + "\n")
+    STATE.write_text(json.dumps(state))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

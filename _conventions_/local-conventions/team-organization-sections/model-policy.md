@@ -42,4 +42,8 @@ Respawn checklist:
 3. Confirm with `session-relay inspect`: `model=claude-haiku-5-5/xhigh`.
 4. A running seat that drifts is left to `model_guard.py --apply`.
 
+Under `harness: claude-code` (the [Claude Code migration](entry-20261126-01.md)) the committed `.claude/settings.json`
+holds `model` and `effortLevel`, `spawn_seat.py` passes `--model` and `--effort`, and steps 2 and 3 read
+`claude_seats.py inspect --session <id>`: `model=claude-haiku-5-5/xhigh`. A drifted seat is fixed inside it (`/model`) or respawned.
+
 TEAM.yaml lists ten seats and the steward, eleven sessions in all, and the guard checks every one.

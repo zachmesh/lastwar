@@ -21,4 +21,8 @@ step failed or the model cannot be read, it FAILS LOUDLY (exit 1, message on std
 seat cannot be changed, so `model_guard.py --apply` corrects it later. Success prints the session id and the read-back model,
 nothing else: no token, cookie, URL or relay output. Exit 0 verified, 1 not verified, 2 policy or argument unusable.
 
+Under TEAM.yaml `coordination.execution.harness: claude-code` (OD-20261126-03) it starts the seat as a named background Claude Code
+session through [claude-seats](../claude-seats/INDEX.md) instead, after checking the committed `.claude/settings.json`, and reads the
+model and effort back from the seat's transcript; a difference fails loudly with the `claude stop` command, since nothing can switch it.
+
 Tests use `fake_relay.py` (`SESSION_RELAY_MODULE`): `python3 -m unittest discover -s _tools_/spawn-seat`.

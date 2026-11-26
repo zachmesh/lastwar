@@ -1,9 +1,9 @@
 ---
 title: Team Organization
 created: 2026-11-23T04:03:00Z
-modified: 2026-11-23T09:41:36Z
+modified: 2026-11-26T21:30:00Z
 level: L2
-version: 0.4.0
+version: 0.5.0
 description: How the eight top-level DSH seats of the Last War team are organized - roles, cadence, communication contract, failure playbooks, migration and acceptance
 status: unverified
 grounded_in:
@@ -24,6 +24,7 @@ Add one small article file `team-organization-sections/<entry-id>.md`, named by 
 
 - 0.3.0, 2026-11-23 - Re-split verbatim into articles of 300 words or fewer (split_doc.py with a 300-word limit); --check EQUAL, sha256 ff6dec806fa1; the 0.2.0 split is in git history.
 - 0.4.0, 2026-11-23 - Model policy article extended with the persistence layers and a respawn checklist (OD-20261123-16).
+- 0.5.0, 2026-11-26 - The Claude Code migration entries and their inventory added (OD-20261126-03).
 
 ## Articles
 
@@ -45,3 +46,6 @@ Add one small article file `team-organization-sections/<entry-id>.md`, named by 
 - [13. The project board part 1](team-organization-sections/13-the-project-p1.md) - 13-the-project
 - [13. The project board part 2](team-organization-sections/13-the-project-p2.md) - 13-the-project
 - [Changelog and 1 more](team-organization-sections/changelog-section.md) - changelog-section, read-next
+- [Claude Code migration 1](team-organization-sections/entry-20261126-01.md) goal and the map from each DSH service to Claude Code desktop (OD-20261126-03)
+- [Claude Code migration 2](team-organization-sections/entry-20261126-02.md) pilot gates G1 to G6, shadow, the one-commit cutover and the stand-down
+- [Claude Code migration 3](team-organization-sections/entry-20261126-03.md) risks, checks and what stays on DSH; the [inventory](team-organization-sections/entry-20261126-inventory.csv) of every touchpoint
