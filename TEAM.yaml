@@ -4,9 +4,9 @@
 # Read the operating model in
 # _conventions_/local-conventions/continuous-play-team.md before changing it.
 schema: reflection/session-team/v3
-version: 0.7.7
+version: 0.8.0
 title: Last War continuous-play team
-updated_at: '2026-11-26T04:06:00Z'
+updated_at: '2026-11-26T20:40:00Z'
 state: active
 runtime: dsh
 project_path: .
@@ -104,8 +104,10 @@ coordination:
     loop_schedule_id: schedule-53b1277f-4e75-4e35-ae7b-ce379f0b53b0
     loop_schedule_owner_session: session-4b4cb08d-fb77-419a-be34-14a72a3b73d1
     approved_model_ref: _conventions_/local-conventions/team-organization.md
-    approved_model: claude-sonnet-5-5
-    approved_effort: high
+    # Owner request 2026-11-26T20:22Z (OD-20261126-03): every seat, and the steward session the
+    # guard also checks, runs Claude Haiku 5.5 at xhigh; the agent on that model holds every seat.
+    approved_model: claude-haiku-5-5
+    approved_effort: xhigh
     approved_provider: meta-claude
     cap_authority_ref: _conventions_/local-conventions/continuous-play-team.md
   reporting:

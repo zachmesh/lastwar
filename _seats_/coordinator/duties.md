@@ -1,9 +1,9 @@
 ---
 title: Coordinator seat duties
 created: 2026-11-22T19:11:00-08:00
-modified: 2026-11-23T07:02:00Z
+modified: 2026-11-26T20:40:00Z
 level: L2
-version: 0.3.0
+version: 0.4.0
 description: The per-firing checklist for this seat
 status: unverified
 grounded_in:
@@ -20,7 +20,7 @@ grounded_in:
    ticker records or compare candidates.
 2. One unit, one run, one reply. If the operator is already playing (a unit
    in `_queue_/claimed/` or the session running), do not dispatch a second.
-3. Routine play runs: `--model claude-gateway/claude-sonnet-5-5`,
+3. Routine play runs: `--model claude-gateway/claude-haiku-5-5`,
    `--max-steps 8`. The opus model only for complex screens.
 4. A run paused by local input is stopped and the unit closed `partial`
    within 2 minutes.
