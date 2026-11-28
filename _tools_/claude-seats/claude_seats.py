@@ -5,7 +5,7 @@ OD-20261126-03: the team moves from DSH to visible Claude Code desktop sessions 
 It starts a seat as a named Claude Code session in the repository folder and reads a seat back from what Claude Code itself
 records, never from a title:
 
-  claude_seats.py list [--json]                         sessions Claude Code reports (`claude agents --json --all`)
+  claude_seats.py list [--json]                         sessions Claude Code reports (`claude agents --json`)
   claude_seats.py inspect --session ID [--json]         one seat: listed, status, model and effort of its last turn, context
   claude_seats.py settings-check [--team TEAM.yaml]     the committed .claude/settings.json against the TEAM.yaml policy
 
@@ -85,7 +85,7 @@ def load_policy(team: Path) -> dict:
 def agents() -> list[dict]:
     """Every session Claude Code reports on this host; an unreadable list is an error, not an empty team."""
     try:
-        out = subprocess.run([claude_bin(), "agents", "--json", "--all"], capture_output=True, text=True, timeout=60)
+        out = subprocess.run([claude_bin(), "agents", "--json"], capture_output=True, text=True, timeout=60)
         rows = json.loads(out.stdout or "null")
     except (OSError, ValueError, subprocess.SubprocessError) as exc:
         raise Usage(f"claude agents could not be read: {type(exc).__name__}")
@@ -181,17 +181,23 @@ def settings_check(team: Path, project=None) -> list[str]:
 
 
 def spawn(title: str, prompt: str, workspace: Path, policy: dict, permission_mode: str = "auto") -> str:
-    """Start one background Claude Code session for a seat with the policy model and effort fixed; returns session-<uuid>."""
-    sid = str(uuid.uuid4())
+    """Start one background Claude Code session for a seat with the policy model and effort fixed; returns session-<uuid>.
+
+    Claude 2.1.x ignores --session-id together with --bg (the session gets its own id), so the id is read back from the
+    session listing by the title given to it, the newest match. A start with no matching session is an error."""
     cmd = [claude_bin(), "--bg", "--name", title, "--model", policy["model"], "--effort", policy["effort"],
-           "--session-id", sid, "--permission-mode", permission_mode, prompt]
+           "--permission-mode", permission_mode, prompt]
     try:
         out = subprocess.run(cmd, cwd=str(workspace), capture_output=True, text=True, timeout=120)
     except (OSError, subprocess.SubprocessError) as exc:
         raise RuntimeError(f"claude did not start: {type(exc).__name__}")
     if out.returncode != 0:
         raise RuntimeError(f"claude exited {out.returncode}")
-    return f"session-{sid}"
+    matches = [r for r in agents() if r.get("name") == title and SID.match(str(r.get("sessionId") or ""))]
+    if not matches:
+        raise RuntimeError("the new session is not in the listing")
+    newest = max(matches, key=lambda r: r.get("startedAt") or 0)
+    return f"session-{newest['sessionId']}"
 
 
 def main(argv=None) -> int:

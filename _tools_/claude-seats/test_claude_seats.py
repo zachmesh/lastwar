@@ -63,6 +63,9 @@ class Case(unittest.TestCase):
         return self.run_py(SPAWN, "--team", str(self.team), "--title", "[Last War] Scribe", "--prompt-file", str(self.prompt),
                            "--settle-seconds", "0", "--settle-attempts", "2", *args, mode=mode)
 
+    def state_agent_id(self):
+        return json.loads(self.state.read_text())["agents"][-1]["sessionId"]
+
     def calls(self):
         return json.loads(self.state.read_text())["calls"] if self.state.exists() else []
 
@@ -89,7 +92,8 @@ class Spawn(Case):
                             ("--permission-mode", "auto")):
             self.assertEqual(argv[argv.index(flag) + 1], value, flag)
         self.assertIn("--bg", argv)
-        self.assertEqual(argv[argv.index("--session-id") + 1], lines[0].split("session-", 1)[1])
+        self.assertNotIn("--session-id", argv)                                   # --bg ignores it; the id is read back
+        self.assertEqual(lines[0].split("session-", 1)[1], self.state_agent_id())
         self.assertEqual(Path(call["cwd"]).resolve(), self.repo.resolve())        # the folder holding TEAM.yaml
         self.assertEqual(call["prompt_chars"], len(self.prompt.read_text()))
         self.assertNotIn("scribe seat", r.stdout + r.stderr)                       # the prompt text is never echoed

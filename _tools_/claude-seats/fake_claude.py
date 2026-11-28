@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
-"""A stand-in for the `claude` command in the claude-seats, spawn-seat and model-guard tests. `agents --json --all` prints the
+"""A stand-in for the `claude` command in the claude-seats, spawn-seat and model-guard tests. `agents --json` prints the
 sessions in FAKE_CLAUDE_STATE; a `--bg` start records its arguments and, unless FAKE_CLAUDE_MODE says otherwise, writes one
 assistant turn into the transcript under CLAUDE_PROJECTS_DIR with the model and effort it was given."""
 import json
 import os
 import re
 import sys
+import uuid
 from pathlib import Path
 
 STATE = Path(os.environ["FAKE_CLAUDE_STATE"])
@@ -29,7 +30,8 @@ def main(argv):
     if MODE == "start-fails":
         STATE.write_text(json.dumps(state))
         return 3
-    sid = opts["--session-id"]
+    # Like Claude 2.1.x with --bg: the session gets its own id, and --session-id is ignored.
+    sid = str(uuid.uuid4())
     model, effort = opts["--model"], opts["--effort"]
     if MODE == "drift":
         model, effort = "claude-opus-5-5", "medium"
