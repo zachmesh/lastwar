@@ -1,11 +1,18 @@
 #!/usr/bin/env python3
-"""A stand-in for the `claude` command in the claude-seats, spawn-seat and model-guard tests. `agents --json` prints the
-sessions in FAKE_CLAUDE_STATE; a `--bg` start records its arguments and, unless FAKE_CLAUDE_MODE says otherwise, writes one
-assistant turn into the transcript under CLAUDE_PROJECTS_DIR with the model and effort it was given."""
+"""A stand-in for the `claude` command in the claude-seats, spawn-seat and model-guard tests.
+
+`agents --json` prints the sessions in FAKE_CLAUDE_STATE. `-p ... --session-id ID` (a seat's first turn) records its arguments and,
+unless FAKE_CLAUDE_MODE says otherwise, writes one assistant turn into the transcript under CLAUDE_PROJECTS_DIR with the model and
+effort it was given, under the id it was given. `--desktop --resume ID` records the handoff.
+
+FAKE_CLAUDE_MODE: ok, drift (a turn on another model), no-turn (no transcript), start-fails (exit 3), agents-broken, desktop-fails
+(the handoff exits 1), desktop-hangs (the handoff stays up for 3 s), no-session-id (ignores --session-id like `--bg` does).
+"""
 import json
 import os
 import re
 import sys
+import time
 import uuid
 from pathlib import Path
 
@@ -25,18 +32,26 @@ def main(argv):
             return 0
         print(json.dumps(state["agents"]))
         return 0
+    if "--desktop" in argv:
+        state["calls"].append({"desktop": argv[argv.index("--resume") + 1], "cwd": os.getcwd()})
+        STATE.write_text(json.dumps(state))
+        if MODE == "desktop-fails":
+            return 1
+        if MODE == "desktop-hangs":
+            time.sleep(3)
+        return 0
     opts = dict(zip(argv[0::1], argv[1::1]))
     state["calls"].append({"argv": argv[:-1], "prompt_chars": len(argv[-1]), "cwd": os.getcwd()})
     if MODE == "start-fails":
         STATE.write_text(json.dumps(state))
         return 3
-    # Like Claude 2.1.x with --bg: the session gets its own id, and --session-id is ignored.
-    sid = str(uuid.uuid4())
+    sid = opts.get("--session-id") if MODE != "no-session-id" else None
+    sid = sid or str(uuid.uuid4())
     model, effort = opts["--model"], opts["--effort"]
     if MODE == "drift":
         model, effort = "claude-opus-5-5", "medium"
-    state["agents"].append({"pid": 1, "cwd": os.getcwd(), "kind": "background", "startedAt": 0, "sessionId": sid,
-                            "name": opts["--name"], "status": "busy"})
+    state["agents"].append({"pid": 1, "cwd": os.getcwd(), "kind": "interactive", "startedAt": 0, "sessionId": sid,
+                            "name": opts["--name"], "status": "idle"})
     if MODE != "no-turn":
         folder = Path(os.environ["CLAUDE_PROJECTS_DIR"]) / re.sub(r"[^A-Za-z0-9]", "-", str(Path.cwd().resolve()))
         folder.mkdir(parents=True, exist_ok=True)

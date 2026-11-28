@@ -2,15 +2,17 @@
 """claude_seats: the Claude Code desktop counterpart of the DSH session relay for this team's seats (owner request 2026-11-26,
 OD-20261126-03: the team moves from DSH to visible Claude Code desktop sessions on Claude Haiku 5.5 at xhigh).
 
-It starts a seat as a named Claude Code session in the repository folder and reads a seat back from what Claude Code itself
-records, never from a title:
+It starts a seat as a named Claude Code session in the repository folder, hands it to the Desktop app, and reads a seat back from
+what Claude Code itself records, never from a title:
 
   claude_seats.py list [--json]                         sessions Claude Code reports (`claude agents --json`)
   claude_seats.py inspect --session ID [--json]         one seat: listed, status, model and effort of its last turn, context
   claude_seats.py settings-check [--team TEAM.yaml]     the committed .claude/settings.json against the TEAM.yaml policy
 
-Seats are started only through `_tools_/spawn-seat/spawn_seat.py`, which calls `spawn()` here when TEAM.yaml
-`coordination.execution.harness` is `claude-code`; `_tools_/model-guard/model_guard.py` calls `inspect()` the same way.
+Seats are started only through `_tools_/spawn-seat/spawn_seat.py`, which calls `spawn()` (`claude -p --session-id <uuid> --agent
+lastwar-<seat>`, the seat's first turn) and then `open_in_desktop()` (`claude --desktop --resume <uuid>`) here when TEAM.yaml
+`coordination.execution.harness` is `claude-code`; `_tools_/model-guard/model_guard.py` calls `inspect()` the same way. The agent
+file of each seat is generated from TEAM.yaml by `seat_agents.py`.
 
 The model and effort a session really ran are read from its transcript, `~/.claude/projects/<folder slug>/<uuid>.jsonl`:
 the last assistant entry's `message.model` and `effort`. A session with no assistant turn yet has no model to read; that is
@@ -37,6 +39,7 @@ import yaml
 
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parent.parent
+AGENT_PREFIX = "lastwar-"
 CONTEXT_WINDOW = 1_000_000          # Claude Haiku 5.5, Sonnet 5.5 and Opus 5.5 all have a 1M window
 SID = re.compile(r"^(session-)?([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$")
 
@@ -180,24 +183,69 @@ def settings_check(team: Path, project=None) -> list[str]:
     return out
 
 
-def spawn(title: str, prompt: str, workspace: Path, policy: dict, permission_mode: str = "auto") -> str:
-    """Start one background Claude Code session for a seat with the policy model and effort fixed; returns session-<uuid>.
+class SpawnError(RuntimeError):
+    """A start that failed; `session` is the id it was given when the session may exist anyway."""
 
-    Claude 2.1.x ignores --session-id together with --bg (the session gets its own id), so the id is read back from the
-    session listing by the title given to it, the newest match. A start with no matching session is an error."""
-    cmd = [claude_bin(), "--bg", "--name", title, "--model", policy["model"], "--effort", policy["effort"],
-           "--permission-mode", permission_mode, prompt]
+    def __init__(self, message: str, session: str | None = None):
+        super().__init__(message)
+        self.session = session
+
+
+def agent_problems(team: Path, seat: str, project=None) -> list[str]:
+    """Problems with the seat's committed agent file `.claude/agents/lastwar-<seat>.md`: it must exist and carry the policy model and
+    effort. (`seat_agents.py check` compares the whole file with what TEAM.yaml renders.)"""
+    policy = load_policy(team)
+    path = Path(project or team.resolve().parent) / ".claude" / "agents" / f"lastwar-{seat}.md"
     try:
-        out = subprocess.run(cmd, cwd=str(workspace), capture_output=True, text=True, timeout=120)
+        head = path.read_text(encoding="utf-8").split("---")[1]
+        meta = yaml.safe_load(head) or {}
+    except (OSError, IndexError, yaml.YAMLError) as exc:
+        return [f"{path.name} unreadable: {type(exc).__name__}"]
+    out = []
+    for key in ("model", "effort"):
+        if meta.get(key) != policy[key]:
+            out.append(f"agent file {key} {meta.get(key)} (policy {policy[key]})")
+    return out
+
+
+def spawn(title: str, prompt: str, workspace: Path, policy: dict, seat: str | None = None, permission_mode: str = "auto",
+          timeout: int = 900) -> str:
+    """Create one seat's long-lived Claude Code session with the policy model and effort fixed; returns session-<uuid>.
+
+    `claude -p --session-id <uuid> --agent lastwar-<seat> --name TITLE ...` runs the seat's first turn (its bootstrap prompt) in the
+    workspace and exits, leaving a resumable session under the id given here, so the id is known without reading any listing.
+    (`--bg` ignores --session-id and the session it makes is not shown in the Desktop sidebar.) `open_in_desktop` then hands the
+    session to the Desktop app. A start that fails or times out raises SpawnError, carrying the id when the session may exist."""
+    sid = str(uuid.uuid4())
+    cmd = [claude_bin(), "-p", "--session-id", sid, "--name", title, "--model", policy["model"], "--effort", policy["effort"],
+           "--permission-mode", permission_mode] + (["--agent", f"{AGENT_PREFIX}{seat}"] if seat else []) + [prompt]
+    try:
+        out = subprocess.run(cmd, cwd=str(workspace), capture_output=True, text=True, timeout=timeout, stdin=subprocess.DEVNULL)
+    except subprocess.TimeoutExpired:
+        raise SpawnError(f"the first turn did not finish within {timeout} s", f"session-{sid}")
     except (OSError, subprocess.SubprocessError) as exc:
-        raise RuntimeError(f"claude did not start: {type(exc).__name__}")
+        raise SpawnError(f"claude did not start: {type(exc).__name__}")
     if out.returncode != 0:
-        raise RuntimeError(f"claude exited {out.returncode}")
-    matches = [r for r in agents() if r.get("name") == title and SID.match(str(r.get("sessionId") or ""))]
-    if not matches:
-        raise RuntimeError("the new session is not in the listing")
-    newest = max(matches, key=lambda r: r.get("startedAt") or 0)
-    return f"session-{newest['sessionId']}"
+        raise SpawnError(f"claude exited {out.returncode}", f"session-{sid}")
+    return f"session-{sid}"
+
+
+def open_in_desktop(session_id: str, workspace: Path, wait: float = 20.0) -> tuple[bool, str]:
+    """Hand the session to the Claude Desktop app (`claude --desktop --resume <uuid>`), which shows it in the sidebar.
+
+    The command may return at once or stay up while the app holds the session, so it runs detached: exit 0 within `wait` seconds is
+    opened, a non-zero exit is not, and still running after `wait` seconds is reported as started and left running."""
+    sid = bare(session_id)
+    try:
+        proc = subprocess.Popen([claude_bin(), "--desktop", "--resume", sid], cwd=str(workspace), stdin=subprocess.DEVNULL,
+                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+    except (OSError, Usage) as exc:
+        return False, f"{type(exc).__name__}"
+    try:
+        code = proc.wait(timeout=wait)
+    except subprocess.TimeoutExpired:
+        return True, "started, still running"
+    return (code == 0), ("opened" if code == 0 else f"exited {code}")
 
 
 def main(argv=None) -> int:

@@ -157,7 +157,7 @@ def load_claude_seats():
 
 
 def check_claude_code(team: Path, policy, seats):
-    """(rows, info, unfixed) for Claude Code seats: the settings file first, then each seat's last turn."""
+    """(rows, info, unfixed) for Claude Code seats: the settings file first, then each seat's agent file and last turn."""
     cs = load_claude_seats()
     rows, unfixed = [], 0
     for problem in cs.settings_check(team):
@@ -170,6 +170,9 @@ def check_claude_code(team: Path, policy, seats):
         rows.append(("agents", "-", "-", "-", f"UNREADABLE: {scrub(exc)[:50]}"))
         unfixed += 1
     for key, sid in seats:
+        for problem in cs.agent_problems(team, key):
+            rows.append((key, sid, "-", "-", f"DRIFT: {scrub(problem)[:60]}"))
+            unfixed += 1
         try:
             view = cs.inspect(sid, listed or [])
         except cs.Usage as exc:

@@ -21,5 +21,14 @@ _conventions_/local-conventions/team-organization-sections/8-migration-from.md,s
 _conventions_/local-conventions/team-organization-sections/3-the-clock.md,coordinator wakes seats with session-relay send,Claude Code messages after cutover (gate G3); article left as history,3
 _conventions_/local-conventions/team-organization-sections/app-approval.md,session death replaced through the DSH client RPC,spawn_seat.py under claude-code after cutover,3
 _conventions_/local-conventions/continuous-play-team-sections/4-establishment-in.md,establishment in DSH,history; these entries describe the Claude Code establishment,3
-_conventions_/local-conventions/continuous-play-team-sections/5-computer-use.md,computer-use MCP through cu_bridge.py,unchanged; desktop computer use is not a second input path,none
+_conventions_/local-conventions/continuous-play-team-sections/5-computer-use.md,computer-use MCP through cu_bridge.py,unchanged until the cutover; at the cutover the operator uses the built-in computer use and cu_bridge.py leaves the Last War loop (entry 4),3
 _records_/retro/owner-decisions-log/od-20261126-03.md,new: the owner's request,added,0
+.claude/settings.json,model effortLevel only,adds hooks; deny rules for cu_bridge.py and pushes to main; crossSessionInbound accept,0
+.claude/agents/lastwar-<seat>.md (10 files),new: the seat's system prompt model effort and disallowedTools,generated from TEAM.yaml by seat_agents.py; checked for drift,0
+.claude/skills/lastwar-*/SKILL.md (3 files),new: four-line reply and handover and device-token procedures,added; records-batch and queue-ops after the pilot,0
+_tools_/claude-hooks/,new: write_scope_guard.py computer_use_guard.py heartbeat.py and tests,added; wired in .claude/settings.json,0
+_tools_/claude-seats/seat_agents.py,new: generates and checks the agent files,added,0
+_tools_/claude-seats/claude_seats.py spawn,claude --bg start,claude -p --session-id --agent then claude --desktop --resume,0
+_tools_/spawn-seat/spawn_seat.py,claude --bg start,--seat and --no-desktop; exit 3 when verified but not opened in the Desktop app,0
+_tools_/model-guard/model_guard.py,settings and transcript read-back,also checks each seat's agent file,0
+_conventions_/local-conventions/team-organization-sections/entry-20261126-04.md and entry-20261126-05.md,new: the approved mapping; the config layer and what the pilot must prove,added,0

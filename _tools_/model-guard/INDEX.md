@@ -1,8 +1,8 @@
 ---
 title: Model Guard
 created: 2026-11-23T09:20:47Z
-modified: 2026-11-26T20:40:00Z
-version: 1.2.0
+modified: 2026-11-28T10:00:00Z
+version: 1.3.0
 description: model_guard.py, the quiet check that every roster seat runs the approved model, with tests
 ---
 
@@ -29,6 +29,6 @@ Output holds seat keys, the first 16 characters of a session id, model names and
 Spawn a seat with `_tools_/spawn-seat/`, never a bare `session-relay spawn`. Tests use `fake_relay.py` (`SESSION_RELAY_MODULE`):
 `python3 -m unittest discover -s _tools_/model-guard`.
 
-Under TEAM.yaml `coordination.execution.harness: claude-code` (OD-20261126-03) it checks the committed `.claude/settings.json`
-and reads each seat's model and effort from its transcript through [claude-seats](../claude-seats/INDEX.md); `--apply` fixes nothing
+Under TEAM.yaml `coordination.execution.harness: claude-code` (OD-20261126-03) it checks the committed `.claude/settings.json`,
+each seat's agent file (`.claude/agents/lastwar-<seat>.md`) and each seat's model and effort from its transcript through [claude-seats](../claude-seats/INDEX.md); `--apply` fixes nothing
 there (a Claude Code session's model is set inside it), so drift is reported and unfixed.

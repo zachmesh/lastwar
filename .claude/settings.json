@@ -1,4 +1,60 @@
 {
   "model": "claude-haiku-5-5",
-  "effortLevel": "xhigh"
+  "effortLevel": "xhigh",
+  "crossSessionInbound": "accept",
+  "permissions": {
+    "deny": [
+      "Bash(python3 _tools_/cu_bridge.py *)",
+      "Bash(python3 -B _tools_/cu_bridge.py *)",
+      "Bash(git push --force*)",
+      "Bash(git push -f *)",
+      "Bash(git push * main)",
+      "Bash(git push * main *)",
+      "Bash(git push * HEAD:main)"
+    ]
+  },
+  "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          {"type": "command", "command": "python3 -B \"$CLAUDE_PROJECT_DIR\"/_tools_/claude-hooks/heartbeat.py", "timeout": 10}
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {"type": "command", "command": "python3 -B \"$CLAUDE_PROJECT_DIR\"/_tools_/claude-hooks/heartbeat.py", "timeout": 10}
+        ]
+      }
+    ],
+    "StopFailure": [
+      {
+        "hooks": [
+          {"type": "command", "command": "python3 -B \"$CLAUDE_PROJECT_DIR\"/_tools_/claude-hooks/heartbeat.py", "timeout": 10}
+        ]
+      }
+    ],
+    "Notification": [
+      {
+        "hooks": [
+          {"type": "command", "command": "python3 -B \"$CLAUDE_PROJECT_DIR\"/_tools_/claude-hooks/heartbeat.py", "timeout": 10}
+        ]
+      }
+    ],
+    "PreToolUse": [
+      {
+        "matcher": "Write|Edit|MultiEdit|NotebookEdit",
+        "hooks": [
+          {"type": "command", "command": "python3 -B \"$CLAUDE_PROJECT_DIR\"/_tools_/claude-hooks/write_scope_guard.py", "timeout": 10}
+        ]
+      },
+      {
+        "matcher": "mcp__computer-use__.*|mcp__computer_use__.*",
+        "hooks": [
+          {"type": "command", "command": "python3 -B \"$CLAUDE_PROJECT_DIR\"/_tools_/claude-hooks/computer_use_guard.py", "timeout": 10}
+        ]
+      }
+    ]
+  }
 }

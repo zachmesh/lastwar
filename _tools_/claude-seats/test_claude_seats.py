@@ -16,6 +16,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 TOOLS = HERE.parent
+REPO_TOOLS = TOOLS
 SEATS = HERE / "claude_seats.py"
 SPAWN = TOOLS / "spawn-seat" / "spawn_seat.py"
 GUARD = TOOLS / "model-guard" / "model_guard.py"
@@ -29,10 +30,19 @@ TEAM = f"""coordination:
     approved_provider: test-provider
 seats:
   - key: scribe
+    title: '[Last War] Scribe'
+    principal: zhenc
     session_id: session-{SID}
     assignment: assigned
+    responsibilities:
+      - fold verified records into activities and knowledge
+    write_scopes:
+      - _activities_/
+    excluded_write_scopes:
+      - _records_/
 """
 SETTINGS = {"model": "claude-test-haiku", "effortLevel": "xhigh-test"}
+AGENT = "---\nname: lastwar-scribe\nmodel: claude-test-haiku\neffort: xhigh-test\n---\n\nYou are the scribe seat.\n"
 
 
 class Case(unittest.TestCase):
@@ -44,6 +54,7 @@ class Case(unittest.TestCase):
         self.team = self.repo / "TEAM.yaml"
         self.team.write_text(TEAM)
         self.settings(SETTINGS)
+        self.agent(AGENT)
         self.projects = self.tmp / "projects"
         self.state = self.tmp / "fake.json"
         self.prompt = self.tmp / "bootstrap.md"
@@ -51,6 +62,10 @@ class Case(unittest.TestCase):
 
     def settings(self, data):
         (self.repo / ".claude" / "settings.json").write_text(json.dumps(data))
+
+    def agent(self, text):
+        (self.repo / ".claude" / "agents").mkdir(parents=True, exist_ok=True)
+        (self.repo / ".claude" / "agents" / "lastwar-scribe.md").write_text(text)
 
     def env(self, mode="ok"):
         return dict(os.environ, CLAUDE_BIN=str(FAKE), CLAUDE_PROJECTS_DIR=str(self.projects), FAKE_CLAUDE_STATE=str(self.state),
@@ -61,13 +76,16 @@ class Case(unittest.TestCase):
 
     def spawn(self, *args, mode="ok"):
         return self.run_py(SPAWN, "--team", str(self.team), "--title", "[Last War] Scribe", "--prompt-file", str(self.prompt),
-                           "--settle-seconds", "0", "--settle-attempts", "2", *args, mode=mode)
-
-    def state_agent_id(self):
-        return json.loads(self.state.read_text())["agents"][-1]["sessionId"]
+                           "--settle-seconds", "0", "--settle-attempts", "2", "--desktop-wait", "1", *args, mode=mode)
 
     def calls(self):
         return json.loads(self.state.read_text())["calls"] if self.state.exists() else []
+
+    def starts(self):
+        return [c for c in self.calls() if "argv" in c]
+
+    def handoffs(self):
+        return [c["desktop"] for c in self.calls() if "desktop" in c]
 
     def seed(self, model="claude-test-haiku", effort="xhigh-test", listed=True):
         """A seat that already ran one turn, as the guard finds it."""
@@ -80,38 +98,65 @@ class Case(unittest.TestCase):
 
 
 class Spawn(Case):
-    def test_a_seat_starts_in_the_background_with_the_policy_fixed_and_is_read_back(self):
+    def test_a_seat_starts_as_its_agent_with_the_policy_fixed_is_read_back_and_opened_in_the_desktop_app(self):
         r = self.spawn()
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         lines = r.stdout.strip().splitlines()
         self.assertRegex(lines[0], r"^session session-[0-9a-f-]{36}$")
         self.assertEqual(lines[1], "model claude-test-haiku xhigh-test (read back)")
-        call = self.calls()[0]
+        self.assertEqual(lines[2], "desktop opened")
+        sid = lines[0].split("session-", 1)[1]
+        call = self.starts()[0]
         argv = call["argv"]
         for flag, value in (("--model", "claude-test-haiku"), ("--effort", "xhigh-test"), ("--name", "[Last War] Scribe"),
-                            ("--permission-mode", "auto")):
+                            ("--permission-mode", "auto"), ("--agent", "lastwar-scribe"), ("--session-id", sid)):
             self.assertEqual(argv[argv.index(flag) + 1], value, flag)
-        self.assertIn("--bg", argv)
-        self.assertNotIn("--session-id", argv)                                   # --bg ignores it; the id is read back
-        self.assertEqual(lines[0].split("session-", 1)[1], self.state_agent_id())
+        self.assertIn("-p", argv)
+        self.assertNotIn("--bg", argv)                                          # a --bg session is not shown in the Desktop sidebar
         self.assertEqual(Path(call["cwd"]).resolve(), self.repo.resolve())        # the folder holding TEAM.yaml
         self.assertEqual(call["prompt_chars"], len(self.prompt.read_text()))
         self.assertNotIn("scribe seat", r.stdout + r.stderr)                       # the prompt text is never echoed
+        self.assertEqual(self.handoffs(), [sid])
+        self.assertEqual(Path(self.calls()[-1]["cwd"]).resolve(), self.repo.resolve())
 
-    def test_settings_that_disagree_with_the_policy_start_nothing(self):
+    def test_the_seat_comes_from_the_title_or_from_an_argument_and_the_default_prompt_is_its_bootstrap(self):
+        (self.repo / "_seats_" / "scribe").mkdir(parents=True)
+        (self.repo / "_seats_" / "scribe" / "bootstrap.md").write_text("Bootstrap of the scribe.\n")
+        r = self.run_py(SPAWN, "--team", str(self.team), "--title", "[Last War] Scribe", "--settle-seconds", "0", "--no-desktop")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(self.starts()[0]["prompt_chars"], len("Bootstrap of the scribe.\n"))
+        self.assertIn("desktop skipped", r.stdout)
+        self.assertEqual(self.handoffs(), [])
+        r = self.run_py(SPAWN, "--team", str(self.team), "--title", "[Last War] Nobody", "--dry-run")
+        self.assertEqual(r.returncode, 2)
+        self.assertIn("pass --seat KEY", r.stderr)
+        r = self.run_py(SPAWN, "--team", str(self.team), "--title", "[Last War] Nobody", "--seat", "scribe", "--dry-run")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(self.run_py(SPAWN, "--team", str(self.team), "--title", "x", "--seat", "ghost", "--dry-run").returncode, 2)
+
+    def test_settings_or_an_agent_file_that_disagree_with_the_policy_start_nothing(self):
         self.settings({"model": "claude-opus-5-5", "effortLevel": "xhigh-test"})
         r = self.spawn()
         self.assertEqual(r.returncode, 2)
         self.assertIn("settings model claude-opus-5-5", r.stderr)
         self.assertEqual(self.calls(), [])
+        self.settings(SETTINGS)
+        self.agent(AGENT.replace("claude-test-haiku", "claude-opus-5-5"))
+        r = self.spawn()
+        self.assertEqual(r.returncode, 2)
+        self.assertIn("agent file model claude-opus-5-5", r.stderr)
+        (self.repo / ".claude" / "agents" / "lastwar-scribe.md").unlink()
+        self.assertIn("lastwar-scribe.md unreadable", self.spawn().stderr)
+        self.assertEqual(self.calls(), [])
 
-    def test_a_session_that_came_up_on_another_model_fails_loudly_with_the_stop_command(self):
+    def test_a_session_that_came_up_on_another_model_fails_loudly_and_is_not_handed_to_the_desktop_app(self):
         r = self.spawn(mode="drift")
         self.assertEqual(r.returncode, 1)
         self.assertIn("FAILED: model differs: model claude-opus-5-5; effort medium", r.stderr)
-        self.assertIn("claude stop ", r.stderr)
+        self.assertIn("not handed to the Desktop app", r.stderr)
+        self.assertEqual(self.handoffs(), [])
 
-    def test_no_turn_or_a_failed_start_is_a_failure_never_a_pass(self):
+    def test_no_turn_a_failed_start_or_an_ignored_session_id_is_a_failure_never_a_pass(self):
         r = self.spawn(mode="no-turn")
         self.assertEqual(r.returncode, 1)
         self.assertIn("could not be read back (no assistant turn yet)", r.stderr)
@@ -119,15 +164,52 @@ class Spawn(Case):
         r = self.spawn(mode="start-fails")
         self.assertEqual(r.returncode, 1)
         self.assertIn("did not start", r.stderr)
-        self.assertNotIn("session session-", r.stdout)
+        self.assertIn("may hold a partial first turn", r.stderr)
+        self.setUp()
+        r = self.spawn(mode="no-session-id")                                     # a CLI that makes its own id: nothing to read back
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("could not be read back", r.stderr)
+        self.assertEqual(self.handoffs(), [])
+
+    def test_a_desktop_handoff_that_fails_is_exit_3_with_the_command_to_run(self):
+        r = self.spawn(mode="desktop-fails")
+        self.assertEqual(r.returncode, 3)
+        self.assertIn("desktop not opened (exited 1)", r.stdout)
+        self.assertIn("model claude-test-haiku xhigh-test (read back)", r.stdout)
+        sid = r.stdout.splitlines()[0].split("session-", 1)[1]
+        self.assertIn(f"claude --desktop --resume {sid}", r.stderr)
+
+    def test_a_handoff_that_stays_up_counts_as_started(self):
+        r = self.spawn(mode="desktop-hangs")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("desktop started, still running", r.stdout)
 
     def test_dry_run_and_the_overrides_that_do_not_exist(self):
         r = self.spawn("--dry-run")
         self.assertEqual(r.returncode, 0, r.stderr)
-        self.assertIn("as a Claude Code session", r.stdout)
+        self.assertIn("as a Claude Code session (agent lastwar-scribe)", r.stdout)
         self.assertIn("claude-test-haiku xhigh-test", r.stdout)
         self.assertEqual(self.calls(), [])
         self.assertEqual(self.spawn("--model", "claude-opus-5-5").returncode, 2)
+
+
+class SeatAgents(Case):
+    def test_the_generated_agent_files_match_the_roster(self):
+        agents = REPO_TOOLS / "claude-seats" / "seat_agents.py"
+        r = self.run_py(agents, "check", "--team", str(self.team))
+        self.assertEqual(r.returncode, 1)                                          # the fixture holds a hand-written agent file
+        self.assertIn("lastwar-scribe.md differs", r.stderr)
+        self.assertEqual(self.run_py(agents, "write", "--team", str(self.team)).returncode, 0)
+        r = self.run_py(agents, "check", "--team", str(self.team))
+        self.assertEqual((r.returncode, r.stderr), (0, ""))
+        text = (self.repo / ".claude" / "agents" / "lastwar-scribe.md").read_text()
+        self.assertIn("model: claude-test-haiku\neffort: xhigh-test\n", text)
+        self.assertIn("disallowedTools: CronCreate, CronDelete, ScheduleWakeup, mcp__computer-use", text)
+        self.assertIn("`_activities_/`", text)
+        (self.repo / ".claude" / "agents" / "lastwar-ghost.md").write_text(AGENT)
+        r = self.run_py(agents, "check", "--team", str(self.team))
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("lastwar-ghost.md is no seat's agent file", r.stderr)
 
 
 class Inspect(Case):
@@ -174,6 +256,13 @@ class Guard(Case):
         self.assertEqual(r.returncode, 1)
         self.assertIn("settings model claude-sonnet-5-5", r.stdout)
 
+    def test_an_agent_file_off_the_policy_is_drift(self):
+        self.seed()
+        self.agent(AGENT.replace("xhigh-test", "low"))
+        r = self.run_py(GUARD, "--team", str(self.team))
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("agent file effort low", r.stdout)
+
     def test_a_seat_with_no_turn_is_unreadable_not_healthy(self):
         self.state.write_text(json.dumps({"calls": [], "agents": []}))
         r = self.run_py(GUARD, "--team", str(self.team))
@@ -188,6 +277,8 @@ class LiveRepository(unittest.TestCase):
         sys.path.insert(0, str(HERE))
         import claude_seats
         self.assertEqual(claude_seats.settings_check(repo / "TEAM.yaml", repo), [])
+        import seat_agents
+        self.assertEqual(seat_agents.check(repo / "TEAM.yaml"), [])                # every seat's agent file is what the roster renders
         self.assertEqual(claude_seats.load_policy(repo / "TEAM.yaml")["model"], "claude-haiku-5-5")
         self.assertEqual(claude_seats.load_policy(repo / "TEAM.yaml")["effort"], "xhigh")
 
