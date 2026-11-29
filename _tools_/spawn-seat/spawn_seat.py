@@ -18,7 +18,7 @@ session-relay.py` unless SESSION_RELAY_MODULE names another file (the tests do).
 HARNESS (OD-20261126-03). TEAM.yaml `coordination.execution.harness` picks where a seat starts: `dsh` (the default, the path
 above) or `claude-code`. Under `claude-code` the seat is a long-lived Claude Code session the owner sees in the Desktop app:
 
-  spawn_seat.py --title "[Last War] Scribe" [--seat scribe] [--prompt-file F] [--no-desktop] [--dry-run]
+  spawn_seat.py --title "[Last War] Scribe" [--seat scribe] [--prompt-file F] [--shadow] [--no-desktop] [--dry-run]
 
 It checks the committed `.claude/settings.json` and `.claude/agents/lastwar-<seat>.md` against the policy (a mismatch starts nothing),
 runs `claude -p --session-id <uuid> --agent lastwar-<seat> --name TITLE --model M --effort E` in the workspace (the seat's first turn is
@@ -144,6 +144,13 @@ def seat_of(team: Path, title: str, given):
     return hits[0]
 
 
+SHADOW_PREAMBLE = (
+    "SHADOW MODE (owner decision OD-20261126-03, phase 2 of the move to Claude Code): until the owner lifts it you only read. "
+    "Read your bootstrap pages, then reply in the four-line format (STATUS, ARTIFACT, MEASUREMENT, NEXT). Write no file, run no "
+    "git command that changes anything, schedule nothing, use no game input; the hooks refuse writes and schedules. If an "
+    "assignment arrives, answer it from reading only and say what you would do. Then wait.\n\n---\n\n")
+
+
 def spawn_claude_code(a, team: Path, policy: dict, workspace: Path) -> int:
     seats = load_claude_seats()
     seat = seat_of(team, a.title, a.seat)
@@ -164,10 +171,18 @@ def spawn_claude_code(a, team: Path, policy: dict, workspace: Path) -> int:
         prompt = Path(a.prompt_file).expanduser().read_text(encoding="utf-8")
     else:
         prompt = bootstrap.read_text(encoding="utf-8") if bootstrap.is_file() else "Read _seats_/SEAT-PROTOCOL.md."
+    if a.shadow:
+        prompt = SHADOW_PREAMBLE + prompt
     if a.dry_run:
         print(f"would start {a.title!r} as a Claude Code session (agent lastwar-{seat}) in {workspace} on {policy['model']} {policy['effort']}"
               + ("" if a.no_desktop else ", then open it in the Desktop app"))
         return 0
+    if a.shadow and not a.dry_run:
+        try:
+            seats.shadow_set([seat], True, team)                    # before the first turn, so the hooks hold it from the start
+        except seats.Usage as exc:
+            print(f"spawn_seat: FAILED: shadow mode could not be set: {scrub(exc)[:160]}; nothing was started", file=sys.stderr)
+            return 2
     try:
         sid = seats.spawn(a.title, prompt, workspace, policy, seat=seat, timeout=a.start_timeout)
     except seats.SpawnError as exc:
@@ -224,6 +239,8 @@ def main(argv=None) -> int:
     p.add_argument("--team", default=str(HERE.parent.parent / "TEAM.yaml"), help="the roster holding the policy keys")
     p.add_argument("--dry-run", action="store_true", help="print the fixed policy and stop; spawn nothing")
     p.add_argument("--seat", help="the seat key (claude-code harness; default: the roster seat with --title as its title)")
+    p.add_argument("--shadow", action="store_true", help="claude-code harness: start the seat in shadow mode (read-only: no writes, no "
+                   "schedules, no game input) until `claude_seats.py shadow off SEAT`")
     p.add_argument("--no-desktop", action="store_true", help="claude-code harness: start and read back, but do not open the Desktop app")
     p.add_argument("--desktop-wait", type=float, default=20.0, help="claude-code harness: seconds to wait for the Desktop handoff command")
     p.add_argument("--start-timeout", type=int, default=900, help="claude-code harness: seconds the seat's first turn may take")

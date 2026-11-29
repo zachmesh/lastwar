@@ -1,8 +1,8 @@
 ---
 title: Claude Seats
 created: 2026-11-26T21:30:00Z
-modified: 2026-11-29T01:45:00Z
-version: 0.3.2
+modified: 2026-11-29T19:10:00Z
+version: 0.4.0
 description: claude_seats.py, the Claude Code desktop counterpart of the DSH session relay - start a seat, list sessions, read a seat's real model and effort from its transcript, check the committed settings
 ---
 
@@ -17,6 +17,7 @@ in [the migration entries](../../_conventions_/local-conventions/team-organizati
 | `list [--json]` | sessions Claude Code reports (`claude agents --json`: id, name, folder, status) | 0, 2 |
 | `inspect --session ID [--json]` | listed, status, turns, and the model and effort of the seat's last turn, read from `~/.claude/projects/<folder slug>/<uuid>.jsonl`; `--runtime` is ignored so a session-relay caller can point here | 0 read, 1 no turn yet, 2 usage |
 | `settings-check [--team TEAM.yaml]` | the committed `.claude/settings.json` `model` and `effortLevel` against the policy | 0, 1 |
+| `shadow list\|on SEAT..\|off [SEAT..]` | seats in shadow mode (`<state>/shadow.json`): the [hooks](../claude-hooks/INDEX.md) refuse their writes and schedules; `off` alone lifts every seat | 0, 2 |
 
 `spawn()` runs a seat's first turn, `claude -p --session-id <uuid> --agent lastwar-<seat> --name <title> --model <policy> --effort <policy>
 --permission-mode auto <bootstrap>`, in the repository folder, so the session id is known up front (`--bg` ignores `--session-id`, and a

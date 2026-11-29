@@ -8,6 +8,7 @@ what Claude Code itself records, never from a title:
   claude_seats.py list [--json]                         sessions Claude Code reports (`claude agents --json`)
   claude_seats.py inspect --session ID [--json]         one seat: listed, status, model and effort of its last turn, context
   claude_seats.py settings-check [--team TEAM.yaml]     the committed .claude/settings.json against the TEAM.yaml policy
+  claude_seats.py shadow list|on SEAT..|off [SEAT..]    seats in shadow mode: the hooks refuse their writes and schedules
 
 Seats are started only through `_tools_/spawn-seat/spawn_seat.py`, which calls `spawn()` (`claude -p --session-id <uuid> --agent
 lastwar-<seat>`, the seat's first turn) and then `open_in_desktop()` (`claude --desktop --resume <uuid>`) here when TEAM.yaml
@@ -100,6 +101,44 @@ def load_policy(team: Path) -> dict:
     policy = {k: v.strip() for k, v in policy.items()}
     policy["harness"] = str(execution.get("harness") or "dsh").strip()
     return policy
+
+
+def state_dir() -> Path:
+    """The hooks' state folder (heartbeats, ledgers, shadow.json); the same default and override as the hooks."""
+    return Path(os.environ.get("LASTWAR_STATE_DIR") or "~/.claude/lastwar").expanduser()
+
+
+def roster_keys(team: Path) -> list[str]:
+    try:
+        seats = (yaml.safe_load(team.read_text(encoding="utf-8")) or {}).get("seats") or []
+    except (OSError, yaml.YAMLError) as exc:
+        raise Usage(f"cannot read {team}: {type(exc).__name__}")
+    return [x["key"] for x in seats if isinstance(x, dict) and x.get("key")]
+
+
+def shadow_seats() -> list[str]:
+    """Seats in shadow mode (read-only until the cutover); the hooks refuse their writes and schedules."""
+    try:
+        data = json.loads((state_dir() / "shadow.json").read_text(encoding="utf-8"))
+        return sorted({x for x in data.get("seats", []) if isinstance(x, str)})
+    except (OSError, ValueError, AttributeError):
+        return []
+
+
+def shadow_set(keys: list[str], on: bool, team: Path) -> list[str]:
+    """Put seats into shadow mode or take them out (`off` with no key lifts every seat); returns the seats now in shadow mode."""
+    known = roster_keys(team)
+    bad = [k for k in keys if k not in known]
+    if bad:
+        raise Usage(f"not a seat in {team.name}: {', '.join(bad)}")
+    now = set(shadow_seats())
+    now = (now | set(keys)) if on else ((now - set(keys)) if keys else set())
+    path = state_dir() / "shadow.json"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(path.name + ".tmp")
+    tmp.write_text(json.dumps({"seats": sorted(now)}) + "\n", encoding="utf-8")
+    os.replace(tmp, path)
+    return sorted(now)
 
 
 def agents() -> list[dict]:
@@ -328,6 +367,10 @@ def main(argv=None) -> int:
     s.add_argument("--json", action="store_true")
     s = sub.add_parser("settings-check")
     s.add_argument("--team", default=str(REPO / "TEAM.yaml"))
+    s = sub.add_parser("shadow", help="list, or put seats into or out of shadow mode (read-only: no writes, no schedules)")
+    s.add_argument("action", choices=["list", "on", "off"])
+    s.add_argument("seats", nargs="*", help="seat keys; `off` with none lifts every seat")
+    s.add_argument("--team", default=str(REPO / "TEAM.yaml"))
     a = p.parse_args(argv)
     try:
         if a.cmd == "list":
@@ -347,6 +390,12 @@ def main(argv=None) -> int:
                 print(f"{view['session']} listed={view['listed']} status={view['status']} turns={view['turns']} "
                       f"model={m.get('model')}/{m.get('reasoningEffort')}")
             return 0 if view.get("model") else 1
+        if a.cmd == "shadow":
+            if a.action == "on" and not a.seats:
+                raise Usage("shadow on needs at least one seat key")
+            now = shadow_seats() if a.action == "list" else shadow_set(a.seats, a.action == "on", Path(a.team))
+            print("shadow: " + (", ".join(now) if now else "none"))
+            return 0
         problems = settings_check(Path(a.team))
         for line in problems:
             print(f"claude_seats: {line}", file=sys.stderr)

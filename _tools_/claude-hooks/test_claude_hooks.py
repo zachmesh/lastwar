@@ -156,6 +156,26 @@ class WriteScope(Case):
         self.assertEqual([r["verdict"] for r in rows], ["denied"] * 3)
         self.assertNotIn("tool_input", json.dumps(rows))
 
+    def test_a_seat_in_shadow_mode_may_write_and_schedule_nothing(self):
+        self.state.mkdir()
+        (self.state / "shadow.json").write_text(json.dumps({"seats": ["scribe"]}))
+        for rel in ("_activities_/x.md", "_logs_/repo-actions/action-log.jsonl", "_seats_/scribe/handover.md"):
+            self.assertIn("shadow mode", self.denied(self.write(rel, "scribe")) or "", rel)         # even its own folders
+        for tool in ("CronCreate", "CronDelete", "ScheduleWakeup"):
+            payload = {"session_id": SID, "cwd": str(self.repo), "tool_name": tool, "agent_type": "lastwar-scribe", "tool_input": {}}
+            self.assertIn("schedule anything", self.denied(self.run_hook("write_scope_guard.py", payload)) or "", tool)
+        self.assertIsNone(self.denied(self.write("_tools_/x.py", "toolsmith")))                  # a seat not in shadow is held to its scope only
+        self.assertIsNone(self.denied(self.write("TEAM.yaml", seat=None)))                       # the owner's own session is no seat
+        payload = {"session_id": SID, "cwd": str(self.repo), "tool_name": "CronCreate", "agent_type": "lastwar-toolsmith", "tool_input": {}}
+        self.assertIsNone(self.denied(self.run_hook("write_scope_guard.py", payload)))           # scheduling is only refused in shadow mode
+        rows = self.ledger("scope-ledger.jsonl")
+        self.assertEqual([r["verdict"] for r in rows], ["denied"] * 6)
+
+    def test_an_unreadable_shadow_file_means_no_shadow(self):
+        self.state.mkdir()
+        (self.state / "shadow.json").write_text("not json")
+        self.assertIsNone(self.denied(self.write("_activities_/x.md", "scribe")))
+
     def test_warn_mode_logs_and_lets_the_write_through(self):
         self.assertIsNone(self.denied(self.write("TEAM.yaml", "scribe", LASTWAR_SCOPE_MODE="warn")))
         self.assertEqual(self.ledger("scope-ledger.jsonl")[0]["verdict"], "warned")

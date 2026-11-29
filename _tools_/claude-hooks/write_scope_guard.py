@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
 """PreToolUse hook for Write, Edit, MultiEdit and NotebookEdit: a seat writes only inside its TEAM.yaml write_scopes.
 
-  hook:     python3 -B "$CLAUDE_PROJECT_DIR"/_tools_/claude-hooks/write_scope_guard.py [--seat KEY]
+  hook:     python3 -B "$CLAUDE_PROJECT_DIR"/_tools_/claude-hooks/write_scope_guard.py [--seat KEY]   (Write|Edit|MultiEdit|NotebookEdit and the schedule tools)
   dry run:  python3 -B _tools_/claude-hooks/write_scope_guard.py --explain SEAT PATH [PATH ...]   (exit 1 when any path is refused)
 
-A session that is no seat (the owner's own) is not held to a scope: the guard answers nothing and the tool runs. A seat's
+A session that is no seat (the owner's own) is not held to a scope: the guard answers nothing and the tool runs. A seat in shadow
+mode (`<state>/shadow.json`, see claude_seats.py shadow) may write nothing and schedule nothing: every file write and every
+Cron/ScheduleWakeup call is refused. A seat's
 write inside the repository is allowed when its longest matching scope includes the path; the logs folder and the seat's own
 `_seats_/<seat>/` folder are always its own; `.claude/` and `_tools_/claude-hooks/` (what binds the seats) and the state
 folder (the ledgers) are never a seat's. A path outside the repository is not a repository path and is allowed, except the
@@ -23,6 +25,7 @@ from pathlib import Path
 import hook_common as hc
 
 TOOL_PATH_FIELD = {"Write": "file_path", "Edit": "file_path", "MultiEdit": "file_path", "NotebookEdit": "notebook_path"}
+SCHEDULE_TOOLS = ("CronCreate", "CronDelete", "ScheduleWakeup")
 
 
 def target(payload: dict, repo: Path):
@@ -39,6 +42,11 @@ def decide(payload: dict, repo: Path, argv) -> tuple[str, str, str]:
     seats = hc.team_seats(repo)
     seat = hc.resolve_seat(payload, seats, hc.option(argv, "--seat"))
     path = target(payload, repo)
+    tool = str(payload.get("tool_name") or "")
+    if seat and seat in hc.shadow_seats() and (tool in TOOL_PATH_FIELD or tool in SCHEDULE_TOOLS):
+        what = "schedule anything" if tool in SCHEDULE_TOOLS else "write a file"
+        return "deny", (f"the {seat} seat is in shadow mode (phase 2 of the move to Claude Code): it may not {what} until the owner "
+                        "lifts shadow mode at the cutover. Read, reply in the four-line format and wait"), seat
     if path is None or seat is None:
         return "skip", "", seat or ""
     state = Path(os.path.realpath(hc.state_dir()))

@@ -69,7 +69,7 @@ class Case(unittest.TestCase):
 
     def env(self, mode="ok"):
         return dict(os.environ, CLAUDE_BIN=str(FAKE), CLAUDE_PROJECTS_DIR=str(self.projects), FAKE_CLAUDE_STATE=str(self.state),
-                    FAKE_CLAUDE_MODE=mode)
+                    FAKE_CLAUDE_MODE=mode, LASTWAR_STATE_DIR=str(self.tmp / "lastwar-state"))
 
     def run_py(self, tool, *args, mode="ok"):
         return subprocess.run([sys.executable, "-B", str(tool), *args], capture_output=True, text=True, env=self.env(mode))
@@ -194,6 +194,17 @@ class Spawn(Case):
         self.assertEqual(argv[-1], "--")                                           # the prompt itself is the argument after it
         self.assertEqual(self.starts()[0]["prompt_chars"], len(self.prompt.read_text()))
 
+    def test_shadow_mode_is_set_before_the_first_turn_and_the_prompt_says_read_only(self):
+        r = self.spawn("--no-desktop", "--shadow")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        shadow = json.loads((self.tmp / "lastwar-state" / "shadow.json").read_text())
+        self.assertEqual(shadow, {"seats": ["scribe"]})
+        self.assertGreater(self.starts()[0]["prompt_chars"], len(self.prompt.read_text()) + 200)     # the preamble came first
+        self.setUp()
+        r = self.spawn("--no-desktop", "--shadow", "--dry-run")                       # a dry run changes nothing
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertFalse((self.tmp / "lastwar-state" / "shadow.json").exists())
+
     def test_a_seat_never_gets_an_api_key_unless_asked(self):
         os.environ["ANTHROPIC_API_KEY"] = "sk-test-not-real"
         self.addCleanup(os.environ.pop, "ANTHROPIC_API_KEY", None)
@@ -226,6 +237,25 @@ class Spawn(Case):
         self.assertIn("claude-test-haiku xhigh-test", r.stdout)
         self.assertEqual(self.calls(), [])
         self.assertEqual(self.spawn("--model", "claude-opus-5-5").returncode, 2)
+
+
+class Shadow(Case):
+    def shadow(self, *args):
+        return self.run_py(SEATS, "shadow", "--team", str(self.team), *args)
+
+    def test_seats_go_into_and_out_of_shadow_mode(self):
+        self.assertEqual(self.shadow("list").stdout.strip(), "shadow: none")
+        self.assertEqual(self.shadow("on", "scribe").stdout.strip(), "shadow: scribe")
+        self.assertEqual(self.shadow("list").stdout.strip(), "shadow: scribe")
+        self.assertEqual(self.shadow("off", "scribe").stdout.strip(), "shadow: none")
+        self.shadow("on", "scribe")
+        self.assertEqual(self.shadow("off").stdout.strip(), "shadow: none")             # no key lifts every seat
+
+    def test_an_unknown_seat_or_no_seat_is_a_usage_error(self):
+        r = self.shadow("on", "ghost")
+        self.assertEqual(r.returncode, 2)
+        self.assertIn("not a seat", r.stderr)
+        self.assertEqual(self.shadow("on").returncode, 2)
 
 
 class SeatAgents(Case):

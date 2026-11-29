@@ -86,6 +86,16 @@ def team_seats(repo: Path) -> dict[str, tuple[list[str], list[str]]]:
     return seats
 
 
+def shadow_seats() -> set[str]:
+    """Seats in shadow mode (phase 2 of OD-20261126-03): read-only until the owner's cutover. `<state>/shadow.json` is
+    {"seats": [...]}, written by `claude_seats.py shadow`; an unreadable file means none, so the guards fail open."""
+    try:
+        data = json.loads((state_dir() / "shadow.json").read_text(encoding="utf-8"))
+        return {x for x in data.get("seats", []) if isinstance(x, str)}
+    except (OSError, ValueError, AttributeError):
+        return set()
+
+
 def seat_from_agent_type(agent_type, seats) -> str | None:
     name = str(agent_type or "")
     key = name[len(SEAT_PREFIX):] if name.startswith(SEAT_PREFIX) else name

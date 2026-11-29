@@ -1,9 +1,9 @@
 ---
 title: Team Organization
 created: 2026-11-23T04:03:00Z
-modified: 2026-11-28T10:00:00Z
+modified: 2026-11-29T19:10:00Z
 level: L2
-version: 0.6.0
+version: 0.7.0
 description: How the eight top-level DSH seats of the Last War team are organized - roles, cadence, communication contract, failure playbooks, migration and acceptance
 status: unverified
 grounded_in:
@@ -52,3 +52,4 @@ Add one small article file `team-organization-sections/<entry-id>.md`, named by 
 - [Claude Code migration 3](team-organization-sections/entry-20261126-03.md) risks, checks and what stays on DSH; the [inventory](team-organization-sections/entry-20261126-inventory.csv) of every touchpoint
 - [Claude Code migration 4](team-organization-sections/entry-20261126-04.md) the approved mapping: Desktop route, built-in computer use, hooks, the order of work
 - [Claude Code migration 5](team-organization-sections/entry-20261126-05.md) the config layer landed and what only the pilot can prove
+- [Claude Code migration 6](team-organization-sections/entry-20261126-06.md) the scribe pilot, shadow mode and the watchdog
