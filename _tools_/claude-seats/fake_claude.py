@@ -41,7 +41,8 @@ def main(argv):
             time.sleep(3)
         return 0
     opts = dict(zip(argv[0::1], argv[1::1]))
-    state["calls"].append({"argv": argv[:-1], "prompt_chars": len(argv[-1]), "cwd": os.getcwd()})
+    state["calls"].append({"argv": argv[:-1], "prompt_chars": len(argv[-1]), "cwd": os.getcwd(),
+                           "api_key_in_env": any(k in os.environ for k in ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN"))})
     if MODE == "start-fails":
         STATE.write_text(json.dumps(state))
         return 3

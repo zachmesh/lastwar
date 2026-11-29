@@ -171,6 +171,18 @@ class Spawn(Case):
         self.assertIn("could not be read back", r.stderr)
         self.assertEqual(self.handoffs(), [])
 
+    def test_a_seat_never_gets_an_api_key_unless_asked(self):
+        os.environ["ANTHROPIC_API_KEY"] = "sk-test-not-real"
+        self.addCleanup(os.environ.pop, "ANTHROPIC_API_KEY", None)
+        r = self.spawn("--no-desktop")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIs(self.starts()[0]["api_key_in_env"], False)
+        self.setUp()
+        os.environ["CLAUDE_SEATS_KEEP_API_KEY"] = "1"
+        self.addCleanup(os.environ.pop, "CLAUDE_SEATS_KEEP_API_KEY", None)
+        self.assertEqual(self.spawn("--no-desktop").returncode, 0)
+        self.assertIs(self.starts()[0]["api_key_in_env"], True)
+
     def test_a_desktop_handoff_that_fails_is_exit_3_with_the_command_to_run(self):
         r = self.spawn(mode="desktop-fails")
         self.assertEqual(r.returncode, 3)

@@ -20,7 +20,8 @@ reported as unreadable, never as a pass. TEAM.yaml keeps the `session-<uuid>` fo
 `inspect --runtime X` is accepted and ignored, so a caller written for session-relay's inspect can point at this tool.
 
 The `claude` binary is CLAUDE_BIN or `claude` on PATH; the transcript root is CLAUDE_PROJECTS_DIR or ~/.claude/projects
-(the tests set both). Output holds ids, names, models and counts: no prompt text, token or URL. Exit 0 ok, 1 a check failed
+(the tests set both). A seat's claude process gets the environment without ANTHROPIC_API_KEY and ANTHROPIC_AUTH_TOKEN, so it uses the
+signed-in plan (CLAUDE_SEATS_KEEP_API_KEY=1 keeps them). Output holds ids, names, models and counts: no prompt text, token or URL. Exit 0 ok, 1 a check failed
 or the seat cannot be read, 2 a usage error or an unreadable policy.
 """
 from __future__ import annotations
@@ -60,6 +61,20 @@ def claude_bin() -> str:
     if not found:
         raise Usage("the claude command was not found (set CLAUDE_BIN)")
     return found
+
+
+API_KEY_VARS = ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN")
+
+
+def seat_env() -> dict:
+    """The environment a seat's claude process gets: the owner's, without an API key variable, so the seat runs on the signed-in
+    claude.ai plan and never bills an API account by accident (a set ANTHROPIC_API_KEY takes precedence over the login in `-p`).
+    CLAUDE_SEATS_KEEP_API_KEY=1 keeps them."""
+    env = dict(os.environ)
+    if env.get("CLAUDE_SEATS_KEEP_API_KEY") != "1":
+        for name in API_KEY_VARS:
+            env.pop(name, None)
+    return env
 
 
 def projects_dir() -> Path:
@@ -220,7 +235,8 @@ def spawn(title: str, prompt: str, workspace: Path, policy: dict, seat: str | No
     cmd = [claude_bin(), "-p", "--session-id", sid, "--name", title, "--model", policy["model"], "--effort", policy["effort"],
            "--permission-mode", permission_mode] + (["--agent", f"{AGENT_PREFIX}{seat}"] if seat else []) + [prompt]
     try:
-        out = subprocess.run(cmd, cwd=str(workspace), capture_output=True, text=True, timeout=timeout, stdin=subprocess.DEVNULL)
+        out = subprocess.run(cmd, cwd=str(workspace), capture_output=True, text=True, timeout=timeout, stdin=subprocess.DEVNULL,
+                             env=seat_env())
     except subprocess.TimeoutExpired:
         raise SpawnError(f"the first turn did not finish within {timeout} s", f"session-{sid}")
     except (OSError, subprocess.SubprocessError) as exc:
@@ -238,7 +254,7 @@ def open_in_desktop(session_id: str, workspace: Path, wait: float = 20.0) -> tup
     sid = bare(session_id)
     try:
         proc = subprocess.Popen([claude_bin(), "--desktop", "--resume", sid], cwd=str(workspace), stdin=subprocess.DEVNULL,
-                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True, env=seat_env())
     except (OSError, Usage) as exc:
         return False, f"{type(exc).__name__}"
     try:
