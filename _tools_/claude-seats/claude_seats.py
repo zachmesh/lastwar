@@ -280,7 +280,19 @@ def agent_problems(team: Path, seat: str, project=None) -> list[str]:
     return out
 
 
-def spawn(title: str, prompt: str, workspace: Path, policy: dict, seat: str | None = None, permission_mode: str = "auto",
+BYPASS_MODE, OPERATOR_MODE = "bypassPermissions", "auto"
+
+
+def seat_permission_mode(seat, shadow: bool = False) -> str:
+    """The permission mode a seat's claude process starts in (owner order 2026-11-29 19:50Z): bypassPermissions for every seat but the
+    operator, which keeps auto because it alone sends input to the game. A shadow seat, and a start with no seat, keep auto too: a
+    shadow seat's read-only Bash rests on the auto check. The hooks and the deny rules hold in either mode."""
+    if not seat or seat == "operator" or shadow or seat in shadow_seats():
+        return OPERATOR_MODE
+    return BYPASS_MODE
+
+
+def spawn(title: str, prompt: str, workspace: Path, policy: dict, seat: str | None = None, permission_mode: str | None = None,
           timeout: int = 900) -> str:
     """Create one seat's long-lived Claude Code session with the policy model and effort fixed; returns session-<uuid>.
 
@@ -293,6 +305,7 @@ def spawn(title: str, prompt: str, workspace: Path, policy: dict, seat: str | No
     if problem:
         raise SpawnError(problem)
     sid = str(uuid.uuid4())
+    permission_mode = permission_mode or seat_permission_mode(seat)
     cmd = [claude_bin(), "-p", "--session-id", sid, "--name", title, "--model", policy["model"], "--effort", policy["effort"],
            "--permission-mode", permission_mode] + (["--agent", f"{AGENT_PREFIX}{seat}"] if seat else []) + ["--", prompt]
     try:
@@ -365,7 +378,7 @@ def deliver(seat: str, message: str, team: Path, session=None, timeout: int = 60
     path = find_transcript(sid)
     cwd = Path(workspace) if workspace else ((transcript_cwd(path) if path else None) or team.resolve().parent)
     cmd = [claude_bin(), "-p", "--resume", sid, "--agent", f"{AGENT_PREFIX}{seat}", "--model", policy["model"], "--effort", policy["effort"],
-           "--permission-mode", "auto", "--output-format", "json", "--", message]
+           "--permission-mode", seat_permission_mode(seat), "--output-format", "json", "--", message]
     try:
         out = subprocess.run(cmd, cwd=str(cwd), capture_output=True, text=True, timeout=timeout, stdin=subprocess.DEVNULL,
                              env=seat_env())

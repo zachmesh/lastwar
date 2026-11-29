@@ -109,7 +109,7 @@ class Spawn(Case):
         call = self.starts()[0]
         argv = call["argv"]
         for flag, value in (("--model", "claude-test-haiku"), ("--effort", "xhigh-test"), ("--name", "[Last War] Scribe"),
-                            ("--permission-mode", "auto"), ("--agent", "lastwar-scribe"), ("--session-id", sid)):
+                            ("--permission-mode", "bypassPermissions"), ("--agent", "lastwar-scribe"), ("--session-id", sid)):
             self.assertEqual(argv[argv.index(flag) + 1], value, flag)
         self.assertIn("-p", argv)
         self.assertNotIn("--bg", argv)                                          # a --bg session is not shown in the Desktop sidebar
@@ -282,7 +282,7 @@ class Send(Case):
         argv = call["argv"]
         self.assertEqual(call["resume"], SID)
         for flag, value in (("--resume", SID), ("--agent", "lastwar-scribe"), ("--model", "claude-test-haiku"),
-                            ("--effort", "xhigh-test"), ("--permission-mode", "auto"), ("--output-format", "json")):
+                            ("--effort", "xhigh-test"), ("--permission-mode", "bypassPermissions"), ("--output-format", "json")):
             self.assertEqual(argv[argv.index(flag) + 1], value, flag)
         self.assertIn("-p", argv)
         self.assertEqual(call["prompt_chars"], len("Please read the queue and reply."))
@@ -326,6 +326,45 @@ class Send(Case):
         self.assertEqual((r.returncode, "not a seat" in r.stderr), (2, True))
         self.assertEqual(self.send("--session", "nonsense").returncode, 2)
         self.assertEqual([c for c in self.calls() if "resume" in c], [])
+
+
+class PermissionMode(Case):
+    """Owner order 2026-11-29 19:50Z: every seat starts in bypassPermissions; the operator, a shadow seat and a seatless start in auto."""
+
+    def mode_of(self, argv):
+        return argv[argv.index("--permission-mode") + 1]
+
+    def test_the_rule_for_each_seat(self):
+        sys.path.insert(0, str(REPO_TOOLS / "claude-seats"))
+        old = os.environ.get("LASTWAR_STATE_DIR")
+        os.environ["LASTWAR_STATE_DIR"] = str(self.tmp / "mode-state")
+        try:
+            import claude_seats as seats
+            for seat in ("coordinator", "integrator", "scribe", "planner", "strategist", "researcher", "scout", "coach", "toolsmith"):
+                self.assertEqual(seats.seat_permission_mode(seat), "bypassPermissions", seat)
+            self.assertEqual(seats.seat_permission_mode("operator"), "auto")
+            self.assertEqual(seats.seat_permission_mode(None), "auto")
+            self.assertEqual(seats.seat_permission_mode("planner", shadow=True), "auto")
+        finally:
+            sys.path.pop(0)
+            if old is None:
+                os.environ.pop("LASTWAR_STATE_DIR", None)
+            else:
+                os.environ["LASTWAR_STATE_DIR"] = old
+
+    def test_a_shadow_start_stays_in_auto(self):
+        r = self.spawn("--no-desktop", "--shadow")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(self.mode_of(self.starts()[0]["argv"]), "auto")
+
+    def test_a_send_to_a_shadow_seat_stays_in_auto(self):
+        self.seed(listed=False)
+        (self.projects / "-some-folder" / f"{SID}.jsonl").write_text(json.dumps({"type": "user", "cwd": str(self.repo)}) + "\n")
+        (self.tmp / "lastwar-state").mkdir(exist_ok=True)
+        (self.tmp / "lastwar-state" / "shadow.json").write_text(json.dumps({"seats": ["scribe"]}))
+        r = self.run_py(SEATS, "send", "--team", str(self.team), "--seat", "scribe", "--message", "ping")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(self.mode_of([c for c in self.calls() if "resume" in c][0]["argv"]), "auto")
 
 
 class SeatAgents(Case):

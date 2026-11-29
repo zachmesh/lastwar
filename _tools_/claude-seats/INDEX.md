@@ -1,8 +1,8 @@
 ---
 title: Claude Seats
 created: 2026-11-26T21:30:00Z
-modified: 2026-11-29T19:45:00Z
-version: 0.5.0
+modified: 2026-11-29T19:55:00Z
+version: 0.6.0
 description: claude_seats.py, the Claude Code desktop counterpart of the DSH session relay - start a seat, list sessions, read a seat's real model and effort from its transcript, check the committed settings
 ---
 
@@ -21,7 +21,7 @@ in [the migration entries](../../_conventions_/local-conventions/team-organizati
 | `send --seat KEY --message TEXT [--session ID] [--json]` | one assignment to a seat no Desktop process holds: resumes its session headless (`-p --resume <uuid> --agent lastwar-<seat>`, policy model and effort) and prints the reply. A seat `claude agents` lists is never resumed (two writers): `live` means use the message tool, `busy` means later | 0 replied, 1 failed, 2 usage, 3 not sent |
 
 `spawn()` runs a seat's first turn, `claude -p --session-id <uuid> --agent lastwar-<seat> --name <title> --model <policy> --effort <policy>
---permission-mode auto <bootstrap>`, in the repository folder, so the session id is known up front (`--bg` ignores `--session-id`). `open_in_desktop()` then runs
+--permission-mode <mode> <bootstrap>` (`bypassPermissions`; `auto` for the operator and a shadow seat), in the repository folder, so the session id is known up front. `open_in_desktop()` then runs
 `claude --desktop --resume <uuid>` detached in a pseudo-terminal (it refuses redirected output; exit 0, a non-zero exit with its first words, or
 still running after the wait). Only
 [spawn-seat](../spawn-seat/INDEX.md) calls them. Both run the `claude` process without `ANTHROPIC_API_KEY` and `ANTHROPIC_AUTH_TOKEN` in its
