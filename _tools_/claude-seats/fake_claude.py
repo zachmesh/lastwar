@@ -6,7 +6,8 @@ unless FAKE_CLAUDE_MODE says otherwise, writes one assistant turn into the trans
 effort it was given, under the id it was given. `--desktop --resume ID` records the handoff.
 
 FAKE_CLAUDE_MODE: ok, drift (a turn on another model), no-turn (no transcript), start-fails (exit 3), agents-broken, desktop-fails
-(the handoff exits 1), desktop-hangs (the handoff stays up for 3 s), no-session-id (ignores --session-id like `--bg` does).
+(the handoff exits 1), desktop-hangs (the handoff stays up for 3 s), no-session-id (ignores --session-id like `--bg` does), logged-out
+(`auth status` says loggedIn false and starts print the expired-sign-in error), auth-unknown (`auth status` is not JSON).
 """
 import json
 import os
@@ -32,6 +33,10 @@ def main(argv):
             return 0
         print(json.dumps(state["agents"]))
         return 0
+    if argv[:2] == ["auth", "status"]:
+        print("not json" if MODE == "auth-unknown" else json.dumps({"loggedIn": MODE != "logged-out",
+                                                                      "authMethod": "none" if MODE == "logged-out" else "claude.ai"}))
+        return 0
     if "--desktop" in argv:
         state["calls"].append({"desktop": argv[argv.index("--resume") + 1], "cwd": os.getcwd()})
         STATE.write_text(json.dumps(state))
@@ -43,8 +48,9 @@ def main(argv):
     opts = dict(zip(argv[0::1], argv[1::1]))
     state["calls"].append({"argv": argv[:-1], "prompt_chars": len(argv[-1]), "cwd": os.getcwd(),
                            "api_key_in_env": any(k in os.environ for k in ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN"))})
-    if MODE == "start-fails":
+    if MODE in ("start-fails", "logged-out"):
         STATE.write_text(json.dumps(state))
+        print("Failed to authenticate: OAuth session expired and could not be refreshed", file=sys.stderr)
         return 3
     sid = opts.get("--session-id") if MODE != "no-session-id" else None
     sid = sid or str(uuid.uuid4())

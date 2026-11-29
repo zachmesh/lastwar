@@ -171,6 +171,20 @@ class Spawn(Case):
         self.assertIn("could not be read back", r.stderr)
         self.assertEqual(self.handoffs(), [])
 
+    def test_a_failed_start_says_what_claude_said_and_a_signed_out_claude_starts_nothing(self):
+        r = self.spawn(mode="start-fails")
+        self.assertIn("claude exited 3: Failed to authenticate", r.stderr)
+        self.assertNotIn("scribe seat", r.stderr)                                  # the prompt text is never echoed
+        self.setUp()
+        r = self.spawn(mode="logged-out")
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("not signed in on this host (run `claude auth login --claudeai`", r.stderr)
+        self.assertEqual(self.starts(), [])                                         # no first turn was attempted
+        self.assertEqual(self.handoffs(), [])
+        self.setUp()
+        r = self.spawn("--no-desktop", mode="auth-unknown")                         # a CLI that cannot say must not block a start
+        self.assertEqual(r.returncode, 0, r.stderr)
+
     def test_a_seat_never_gets_an_api_key_unless_asked(self):
         os.environ["ANTHROPIC_API_KEY"] = "sk-test-not-real"
         self.addCleanup(os.environ.pop, "ANTHROPIC_API_KEY", None)

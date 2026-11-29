@@ -206,6 +206,21 @@ class SpawnError(RuntimeError):
         self.session = session
 
 
+def auth_problem() -> str | None:
+    """Why `claude -p` cannot run a seat's first turn right now, or None. `claude auth status` reports loggedIn false when the sign-in
+    has expired (the first turn then exits 1 before any session exists). An older CLI without the command, or an answer that is not
+    JSON, says nothing and must not block a start."""
+    try:
+        out = subprocess.run([claude_bin(), "auth", "status"], capture_output=True, text=True, timeout=60,
+                             stdin=subprocess.DEVNULL, env=seat_env())
+        data = json.loads(out.stdout or "null")
+    except (OSError, Usage, ValueError, subprocess.SubprocessError):
+        return None
+    if isinstance(data, dict) and data.get("loggedIn") is False:
+        return "claude is not signed in on this host (run `claude auth login --claudeai`, not --console, which bills the API)"
+    return None
+
+
 def agent_problems(team: Path, seat: str, project=None) -> list[str]:
     """Problems with the seat's committed agent file `.claude/agents/lastwar-<seat>.md`: it must exist and carry the policy model and
     effort. (`seat_agents.py check` compares the whole file with what TEAM.yaml renders.)"""
@@ -231,6 +246,9 @@ def spawn(title: str, prompt: str, workspace: Path, policy: dict, seat: str | No
     workspace and exits, leaving a resumable session under the id given here, so the id is known without reading any listing.
     (`--bg` ignores --session-id and the session it makes is not shown in the Desktop sidebar.) `open_in_desktop` then hands the
     session to the Desktop app. A start that fails or times out raises SpawnError, carrying the id when the session may exist."""
+    problem = auth_problem()
+    if problem:
+        raise SpawnError(problem)
     sid = str(uuid.uuid4())
     cmd = [claude_bin(), "-p", "--session-id", sid, "--name", title, "--model", policy["model"], "--effort", policy["effort"],
            "--permission-mode", permission_mode] + (["--agent", f"{AGENT_PREFIX}{seat}"] if seat else []) + [prompt]
@@ -242,7 +260,8 @@ def spawn(title: str, prompt: str, workspace: Path, policy: dict, seat: str | No
     except (OSError, subprocess.SubprocessError) as exc:
         raise SpawnError(f"claude did not start: {type(exc).__name__}")
     if out.returncode != 0:
-        raise SpawnError(f"claude exited {out.returncode}", f"session-{sid}")
+        said = " ".join((out.stderr.strip() or out.stdout.strip()).replace(prompt, "[prompt]").split())[:120]
+        raise SpawnError(f"claude exited {out.returncode}" + (f": {said}" if said else ""), f"session-{sid}")
     return f"session-{sid}"
 
 

@@ -1,8 +1,8 @@
 ---
 title: Claude Seats
 created: 2026-11-26T21:30:00Z
-modified: 2026-11-29T01:20:00Z
-version: 0.3.0
+modified: 2026-11-29T01:45:00Z
+version: 0.3.1
 description: claude_seats.py, the Claude Code desktop counterpart of the DSH session relay - start a seat, list sessions, read a seat's real model and effort from its transcript, check the committed settings
 ---
 
@@ -23,7 +23,8 @@ in [the migration entries](../../_conventions_/local-conventions/team-organizati
 background session is neither shown in the Desktop sidebar nor reachable by a cross-session message). `open_in_desktop()` then runs
 `claude --desktop --resume <uuid>` detached (exit 0, a non-zero exit, or still running after the wait). Only
 [spawn-seat](../spawn-seat/INDEX.md) calls them. Both run the `claude` process without `ANTHROPIC_API_KEY` and `ANTHROPIC_AUTH_TOKEN` in its
-environment (a set key beats the login in `-p` and would bill an API account); `CLAUDE_SEATS_KEEP_API_KEY=1` keeps them. A Claude Code session's model cannot be changed from outside, so
+environment (a set key beats the login in `-p` and would bill an API account); `CLAUDE_SEATS_KEEP_API_KEY=1` keeps them. Before the first turn, `spawn()` asks `claude auth status` and stops with "not signed in" when it says loggedIn false (an expired sign-in
+makes `-p` exit 1 before a session exists); a failed first turn reports the first words claude printed, never the prompt. A Claude Code session's model cannot be changed from outside, so
 [model-guard](../model-guard/INDEX.md) reports drift and never fixes it there.
 
 `seat_agents.py write|check` generates `.claude/agents/lastwar-<seat>.md` for every seat from TEAM.yaml: the policy model and effort, the
