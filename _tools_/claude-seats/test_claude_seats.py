@@ -17,6 +17,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 TOOLS = HERE.parent
 REPO_TOOLS = TOOLS
+TICK = TOOLS / "claude-seats" / "tick.py"
 SEATS = HERE / "claude_seats.py"
 SPAWN = TOOLS / "spawn-seat" / "spawn_seat.py"
 GUARD = TOOLS / "model-guard" / "model_guard.py"
@@ -365,6 +366,48 @@ class PermissionMode(Case):
         r = self.run_py(SEATS, "send", "--team", str(self.team), "--seat", "scribe", "--message", "ping")
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertEqual(self.mode_of([c for c in self.calls() if "resume" in c][0]["argv"]), "auto")
+
+
+class Tick(Case):
+    """tick.py: the coordinator's clock outside a session hands one tick to the seat and records the outcome, never the text."""
+
+    def tick(self, *args, mode="ok"):
+        return self.run_py(TICK, "--team", str(self.team), "--seat", "scribe", "--session", SID, "--message", "SECRET tick text",
+                           "--retry-wait", "0", *args, mode=mode)
+
+    def rows(self):
+        path = self.tmp / "lastwar-state" / "ticks.jsonl"
+        return [json.loads(x) for x in path.read_text().splitlines()] if path.exists() else []
+
+    def seed_unlisted(self, listed=False):
+        self.seed(listed=listed)
+        (self.projects / "-some-folder" / f"{SID}.jsonl").write_text(json.dumps({"type": "user", "cwd": str(self.repo)}) + "\n")
+
+    def test_a_tick_reaches_the_seat_and_only_the_outcome_is_recorded(self):
+        self.seed_unlisted()
+        r = self.tick("--auth-check")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        row = self.rows()[-1]
+        self.assertEqual((row["outcome"], row["code"], row["seat"]), ("sent", 0, "scribe"))
+        self.assertGreater(row["reply_chars"], 0)
+        self.assertIn("logged_in", row)
+        text = (self.tmp / "lastwar-state" / "ticks.jsonl").read_text()
+        self.assertNotIn("SECRET", text)
+        self.assertNotIn("STATUS", text)
+
+    def test_a_seat_a_desktop_process_holds_is_retried_then_skipped(self):
+        self.seed_unlisted(listed=True)
+        r = self.tick("--retries", "1")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(self.rows()[-1]["outcome"], "skipped")
+        self.assertEqual([c for c in self.calls() if "resume" in c], [])
+
+    def test_a_failed_delivery_is_recorded_and_exits_1(self):
+        self.seed_unlisted()
+        r = self.tick(mode="resume-fails")
+        self.assertEqual(r.returncode, 1)
+        self.assertEqual((self.rows()[-1]["outcome"], self.rows()[-1]["code"]), ("failed", 1))
+        self.assertNotIn("SECRET", r.stdout + r.stderr + (self.tmp / "lastwar-state" / "ticks.jsonl").read_text())
 
 
 class SeatAgents(Case):
