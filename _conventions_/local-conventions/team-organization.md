@@ -1,9 +1,9 @@
 ---
 title: Team Organization
 created: 2026-11-23T04:03:00Z
-modified: 2026-11-29T19:10:00Z
+modified: 2026-11-29T23:45:00Z
 level: L2
-version: 0.7.0
+version: 0.8.0
 description: How the eight top-level DSH seats of the Last War team are organized - roles, cadence, communication contract, failure playbooks, migration and acceptance
 status: unverified
 grounded_in:
@@ -26,6 +26,7 @@ Add one small article file `team-organization-sections/<entry-id>.md`, named by 
 - 0.4.0, 2026-11-23 - Model policy article extended with the persistence layers and a respawn checklist (OD-20261123-16).
 - 0.5.0, 2026-11-26 - The Claude Code migration entries and their inventory added (OD-20261126-03).
 - 0.6.0, 2026-11-28 - Entries 4 and 5 added: the approved mapping and the config layer (OD-20261126-03).
+- 0.8.0, 2026-11-29 - Entry 7 added: the cutover (OD-20261126-03).
 
 ## Articles
 
@@ -53,3 +54,4 @@ Add one small article file `team-organization-sections/<entry-id>.md`, named by 
 - [Claude Code migration 4](team-organization-sections/entry-20261126-04.md) the approved mapping: Desktop route, built-in computer use, hooks, the order of work
 - [Claude Code migration 5](team-organization-sections/entry-20261126-05.md) the config layer landed and what only the pilot can prove
 - [Claude Code migration 6](team-organization-sections/entry-20261126-06.md) the scribe pilot, shadow mode and the watchdog
+- [Claude Code migration 7](team-organization-sections/entry-20261126-07.md) the cutover: gates, seat sessions, what is left
