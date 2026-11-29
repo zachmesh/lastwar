@@ -1,9 +1,9 @@
 ---
 title: Integrator handover
 created: 2026-11-23T07:25:00Z
-modified: 2026-11-26T02:02:00Z
+modified: 2026-11-26T20:40:00Z
 level: L2
-version: 0.5.1
+version: 0.5.2
 description: The live state a replacement integrator starts from
 status: unverified
 grounded_in:
@@ -18,7 +18,7 @@ Updated 2026-11-26 02:02Z. Earlier versions are in git history.
 
 ## Holder
 
-Session `session-bc838015-7852-464e-8cab-cf2fcc70a335`, started 2026-11-23T07:15Z, claude-sonnet-5-5 at high effort since the owner's request of 2026-11-25. Hand-offs come from the coordinator (`session-4b4cb08d-fb77-419a-be34-14a72a3b73d1`) as a branch name. A message to another session fails ("belongs to another parent session"): the final reply is the only channel, and messages cross. Report to the coordinator in English.
+Session `session-bc838015-7852-464e-8cab-cf2fcc70a335`, started 2026-11-23T07:15Z, claude-haiku-5-5 at xhigh effort since the owner's request of 2026-11-26 (claude-sonnet-5-5 before). Hand-offs come from the coordinator (`session-4b4cb08d-fb77-419a-be34-14a72a3b73d1`) as a branch name. A message to another session fails ("belongs to another parent session"): the final reply is the only channel, and messages cross. Report to the coordinator in English.
 
 ## State
 

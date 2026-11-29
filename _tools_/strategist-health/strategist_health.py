@@ -221,7 +221,15 @@ def relay_command():
     override = os.environ.get("STRATEGIST_HEALTH_RELAY")
     if override:
         return override.split()
-    script = Path("~/dtadpole/reflection/_tools_/session-relay/session-relay.py").expanduser()
+    team = Path(__file__).resolve().parent.parent.parent / "TEAM.yaml"
+    try:
+        claude = re.search(r"^\s+harness:\s*claude-code\b", team.read_text(encoding="utf-8"), re.M) is not None
+    except OSError:
+        claude = False
+    if claude:   # OD-20261126-03: Claude Code seats are read from their transcripts; the same inspect --json shape
+        script = Path(__file__).resolve().parent.parent / "claude-seats" / "claude_seats.py"
+    else:
+        script = Path("~/dtadpole/reflection/_tools_/session-relay/session-relay.py").expanduser()
     return [sys.executable, "-B", str(script)] if script.is_file() else None
 
 

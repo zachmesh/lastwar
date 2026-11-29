@@ -190,8 +190,15 @@ class AgainstTheRealRelay(unittest.TestCase):
         for name in ("def cmd_spawn(a)", "def inspect(session_id", "def call(method"):
             self.assertIn(name, text)
         spawn = text[text.index("def cmd_spawn(a)"):text.index("def cmd_command")]
-        for field in ("a.workspace", "a.title", "a.prompt_file", "a.goal_file", "a.provider", "a.model", "a.effort", "a.no_full_access"):
+        for field in ("a.workspace", "a.title", "a.prompt_file", "a.goal_file", "a.provider", "a.model", "a.effort"):
             self.assertIn(field, spawn, field)
+        # The relay reads no_full_access either in cmd_spawn itself or, since its fix for the full-access default, through
+        # spawn_permission(a); the tool passes the field either way.
+        if "a.no_full_access" not in spawn:
+            self.assertIn("spawn_permission(a)", spawn)
+            helper = text[text.index("def spawn_permission(a)"):]
+            helper = helper[:helper.index("\ndef ", 1)]
+            self.assertIn("no_full_access", helper)
         self.assertIn('"reasoningEffort"', text)
         self.assertIn('"session/selectModel"', text)
 

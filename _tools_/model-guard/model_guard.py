@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""model_guard: every roster seat runs the approved model at the approved effort (owner orders 2026-11-23 and 2026-11-25: Claude Sonnet 5.5, xhigh on 11-23, high since 11-25 - the effort is read
-from TEAM.yaml `approved_effort`, never a constant here).
+"""model_guard: every roster seat runs the approved model at the approved effort (owner orders 2026-11-23, 2026-11-25 and 2026-11-26: Claude Haiku 5.5 at xhigh since 11-26, Claude Sonnet 5.5 before - the
+model and effort are read from TEAM.yaml, never a constant here).
 
 From Steer A's 45-line v1, with the roster read by yaml.safe_load - the `seats` list and the `steward` block - and the policy read
 from TEAM.yaml `coordination.execution.approved_model`, `approved_effort`, `approved_provider`. Each seat's model is read with
@@ -15,6 +15,12 @@ table anyway). Exit 0 when no seat drifted or every drift was fixed; exit 1 on a
 a refused or failed correction, a session that cannot be read; exit 2 when the policy or the roster cannot be read. Output holds
 seat keys, the first 16 characters of a session id, model names and states: no token, cookie, URL or relay output. The relay is
 `~/dtadpole/reflection/_tools_/session-relay/session-relay.py` unless SESSION_RELAY_MODULE names another file (the tests do).
+
+HARNESS (OD-20261126-03). With TEAM.yaml `coordination.execution.harness: claude-code` the seats are Claude Code desktop
+sessions. The guard then checks the committed `.claude/settings.json` against the policy (a difference is unfixed drift: every
+new session in the folder would start wrong) and reads each seat's model and effort from its own transcript through
+`_tools_/claude-seats/claude_seats.py`. Claude Code cannot switch a session's model from outside, so --apply fixes nothing
+there: a drifted seat is reported for `/model` inside it or a respawn, and it counts as unfixed.
 """
 from __future__ import annotations
 
@@ -133,6 +139,57 @@ def check(relay, policy, seats, apply: bool):
     return rows, info, unfixed
 
 
+def harness_of(path: Path) -> str:
+    try:
+        data = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+    except (OSError, yaml.YAMLError):
+        return "dsh"
+    return str((((data.get("coordination") or {}).get("execution") or {}).get("harness")) or "dsh").strip()
+
+
+def load_claude_seats():
+    path = HERE.parent / "claude-seats" / "claude_seats.py"
+    spec = importlib.util.spec_from_file_location("claude_seats_for_guard", path)
+    module = importlib.util.module_from_spec(spec)
+    sys.modules["claude_seats_for_guard"] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+def check_claude_code(team: Path, policy, seats):
+    """(rows, info, unfixed) for Claude Code seats: the settings file first, then each seat's agent file and last turn."""
+    cs = load_claude_seats()
+    rows, unfixed = [], 0
+    for problem in cs.settings_check(team):
+        rows.append(("settings", "-", "-", "-", f"DRIFT: {problem}"))
+        unfixed += 1
+    try:
+        listed = cs.agents()
+    except cs.Usage as exc:
+        listed = None
+        rows.append(("agents", "-", "-", "-", f"UNREADABLE: {scrub(exc)[:50]}"))
+        unfixed += 1
+    for key, sid in seats:
+        for problem in cs.agent_problems(team, key):
+            rows.append((key, sid, "-", "-", f"DRIFT: {scrub(problem)[:60]}"))
+            unfixed += 1
+        try:
+            view = cs.inspect(sid, listed or [])
+        except cs.Usage as exc:
+            rows.append((key, sid, "-", "-", f"UNREADABLE: {scrub(exc)[:50]}"))
+            unfixed += 1
+            continue
+        wrong = cs.drift(view, policy)
+        if not wrong:
+            continue
+        model = view.get("model") or {}
+        state = ("UNREADABLE: no turn in its transcript" if wrong == ["unreadable"]
+                 else "DRIFT (claude-code: /model in the seat, or respawn)")
+        rows.append((key, sid, model.get("model") or "-", model.get("reasoningEffort") or "-", state))
+        unfixed += 1
+    return rows, [], unfixed
+
+
 def main(argv=None) -> int:
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--apply", action="store_true", help="correct idle seats through session/selectModel")
@@ -141,11 +198,19 @@ def main(argv=None) -> int:
     a = p.parse_args(argv)
     try:
         policy, seats = load_team(Path(a.team))
-        relay = load_relay()
+        claude = harness_of(Path(a.team)) == "claude-code"
+        relay = None if claude else load_relay()
     except Usage as exc:
         print(f"model_guard: {scrub(exc)}", file=sys.stderr)
         return 2
-    rows, info, unfixed = check(relay, policy, seats, a.apply)
+    if claude:
+        try:
+            rows, info, unfixed = check_claude_code(Path(a.team), policy, seats)
+        except Exception as exc:                          # the policy or the settings could not be read at all
+            print(f"model_guard: {scrub(exc)}", file=sys.stderr)
+            return 2
+    else:
+        rows, info, unfixed = check(relay, policy, seats, a.apply)
     if rows or a.verbose:
         print(f"{'seat':<12}{'session':<18}{'model':<22}{'effort':<8}state")
         for key, sid, model, effort, state in rows + info:

@@ -240,7 +240,7 @@ class Roster(Case):
         sys.path.insert(0, str(HERE))
         import model_guard
         policy, seats = model_guard.load_team(live)
-        self.assertEqual(policy["model"], "claude-sonnet-5-5")
+        self.assertEqual(policy["model"], "claude-haiku-5-5")
         self.assertGreaterEqual(len(seats), 10)
 
 
