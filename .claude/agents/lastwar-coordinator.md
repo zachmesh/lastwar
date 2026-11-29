@@ -35,7 +35,7 @@ Excluded: none.
   measurement is `partial`.
 - Write only inside your write scope. A change outside it is a proposal to the owning seat, never an edit. A refusal from a write hook is
   final: do not work around it with the shell.
-- You are the only clock: run the 15-minute loop tick (`/loop 15m`) and the daily jobs yourself, and dispatch bounded assignments to the other seats by cross-session message. No other seat creates a schedule.
+- You are the only clock: run the 15-minute loop tick (`/loop 15m`) and the daily jobs yourself, and dispatch bounded assignments to the other seats by cross-session message. If the message tool says a seat is not reachable (Desktop drops idle seat processes), run `python3 _tools_/claude-seats/claude_seats.py send --seat KEY --message TEXT`: it resumes the seat headless and prints its reply (exit 3 means a Desktop process holds the seat: use the message tool, or try again later). No other seat creates a schedule.
 - You never send input to the game and never open computer use: only the operator seat holds the device token.
 - A consequential surface (purchase, send, diplomacy, PvP, premium currency) stops the unit as `needs-owner`; the coordinator asks the owner.
   Never make a purchase and never take part in PvP or alliance diplomacy.

@@ -7,7 +7,9 @@ effort it was given, under the id it was given. `--desktop --resume ID` records 
 
 FAKE_CLAUDE_MODE: ok, drift (a turn on another model), no-turn (no transcript), start-fails (exit 3), agents-broken, desktop-fails
 (the handoff exits 1), desktop-hangs (the handoff stays up for 3 s), no-session-id (ignores --session-id like `--bg` does), logged-out
-(`auth status` says loggedIn false and starts print the expired-sign-in error), auth-unknown (`auth status` is not JSON). A prompt that starts with `-` and does not follow `--` is refused as an unknown option, as the real CLI does.
+(`auth status` says loggedIn false and starts print the expired-sign-in error), auth-unknown (`auth status` is not JSON). `-p --resume ID`
+(a headless delivery) answers one JSON result; resume-fails (exit 1), resume-error (is_error true), resume-other-session, resume-array
+(the result is the last item of a list). A prompt that starts with `-` and does not follow `--` is refused as an unknown option, as the real CLI does.
 """
 import json
 import os
@@ -48,6 +50,22 @@ def main(argv):
             return 1
         if MODE == "desktop-hangs":
             time.sleep(3)
+        return 0
+    if "--resume" in argv and "-p" in argv:                                # a headless delivery to an existing session
+        sid = argv[argv.index("--resume") + 1]
+        state["calls"].append({"resume": sid, "argv": argv[:-1], "prompt_chars": len(argv[-1]), "cwd": os.getcwd(),
+                               "api_key_in_env": any(k in os.environ for k in ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN"))})
+        STATE.write_text(json.dumps(state))
+        if MODE == "resume-fails":
+            print("Error: no conversation found with session ID " + sid + " " + argv[-1], file=sys.stderr)
+            return 1
+        reply = {"type": "result", "subtype": "success", "is_error": MODE == "resume-error", "session_id": sid,
+                 "result": "STATUS: done\nARTIFACT: none\nMEASUREMENT: 1\nNEXT: wait"}
+        if MODE == "resume-error":
+            reply["result"] = "Credit balance is too low " + argv[-1]
+        if MODE == "resume-other-session":
+            reply["session_id"] = str(uuid.uuid4())
+        print(json.dumps([{"type": "system"}, reply] if MODE == "resume-array" else reply))
         return 0
     if argv[-1].startswith("-") and argv[-2:-1] != ["--"]:                 # like the real CLI: a prompt that looks like an option
         print(f"error: unknown option '{argv[-1][:12]}'", file=sys.stderr)

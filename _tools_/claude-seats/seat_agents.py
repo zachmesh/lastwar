@@ -68,7 +68,9 @@ Excluded: {excluded}.
 
 CLOCK = {
     "coordinator": "- You are the only clock: run the 15-minute loop tick (`/loop 15m`) and the daily jobs yourself, and dispatch bounded assignments "
-                   "to the other seats by cross-session message. No other seat creates a schedule.",
+                   "to the other seats by cross-session message. If the message tool says a seat is not reachable (Desktop drops idle seat processes), "
+                   "run `python3 _tools_/claude-seats/claude_seats.py send --seat KEY --message TEXT`: it resumes the seat headless and prints its "
+                   "reply (exit 3 means a Desktop process holds the seat: use the message tool, or try again later). No other seat creates a schedule.",
     None: "- You have no schedule of your own; the coordinator is the clock. Do not create a cron job, a loop or a wakeup.",
 }
 SPAWN = {

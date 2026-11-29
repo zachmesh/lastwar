@@ -9,6 +9,7 @@ what Claude Code itself records, never from a title:
   claude_seats.py inspect --session ID [--json]         one seat: listed, status, model and effort of its last turn, context
   claude_seats.py settings-check [--team TEAM.yaml]     the committed .claude/settings.json against the TEAM.yaml policy
   claude_seats.py shadow list|on SEAT..|off [SEAT..]    seats in shadow mode: the hooks refuse their writes and schedules
+  claude_seats.py send --seat KEY --message TEXT        one assignment to a seat no Desktop process holds, headless; prints its reply
 
 Seats are started only through `_tools_/spawn-seat/spawn_seat.py`, which calls `spawn()` (`claude -p --session-id <uuid> --agent
 lastwar-<seat>`, the seat's first turn) and then `open_in_desktop()` (`claude --desktop --resume <uuid>`) here when TEAM.yaml
@@ -307,6 +308,86 @@ def spawn(title: str, prompt: str, workspace: Path, policy: dict, seat: str | No
     return f"session-{sid}"
 
 
+class SendError(RuntimeError):
+    """A headless delivery that did not come back with the seat's reply."""
+
+
+def seat_session(team: Path, seat: str) -> str:
+    """The bare session id TEAM.yaml holds for a seat."""
+    try:
+        seats = (yaml.safe_load(team.read_text(encoding="utf-8")) or {}).get("seats") or []
+    except (OSError, yaml.YAMLError) as exc:
+        raise Usage(f"cannot read {team}: {type(exc).__name__}")
+    row = next((x for x in seats if isinstance(x, dict) and x.get("key") == seat), None)
+    if row is None:
+        raise Usage(f"not a seat in {team.name}: {seat}")
+    if not row.get("session_id"):
+        raise Usage(f"{seat} has no session_id in {team.name} (pass --session)")
+    return bare(row["session_id"])
+
+
+def transcript_cwd(path: Path):
+    """The folder a session was started in, from the first transcript row that names an existing one: a resume only finds the session
+    when it runs there, because Claude Code keeps sessions per folder."""
+    try:
+        with path.open(encoding="utf-8", errors="replace") as handle:
+            for number, line in enumerate(handle):
+                if number > 50:
+                    break
+                try:
+                    row = json.loads(line)
+                except ValueError:
+                    continue
+                if isinstance(row, dict) and isinstance(row.get("cwd"), str) and Path(row["cwd"]).is_dir():
+                    return Path(row["cwd"])
+    except OSError:
+        pass
+    return None
+
+
+def deliver(seat: str, message: str, team: Path, session=None, timeout: int = 600, workspace=None) -> dict:
+    """Give a seat one assignment when no Desktop process holds it, and return its reply.
+
+    Desktop keeps only a few seat processes alive and drops idle ones, and a cross-session message to a seat with no process fails at
+    once. This resumes the seat's own session headless (`claude -p --resume <uuid> --agent lastwar-<seat>`, the policy model and effort
+    fixed) and returns the reply of that turn. A seat that a process holds (listed by `claude agents`) is never resumed here: a second
+    writer to one transcript is worse than no delivery, so the result is {"sent": False, "reason": "live" or "busy"} and the caller
+    uses the SendMessage tool (live) or tries again later (busy)."""
+    policy = load_policy(team)
+    sid = bare(session) if session else seat_session(team, seat)
+    row = next((r for r in agents() if r.get("sessionId") == sid), None)
+    if row is not None:
+        return {"sent": False, "session": f"session-{sid}", "reason": "busy" if row.get("status") == "busy" else "live",
+                "status": row.get("status"), "name": row.get("name")}
+    problem = auth_problem()
+    if problem:
+        raise Usage(problem)
+    path = find_transcript(sid)
+    cwd = Path(workspace) if workspace else ((transcript_cwd(path) if path else None) or team.resolve().parent)
+    cmd = [claude_bin(), "-p", "--resume", sid, "--agent", f"{AGENT_PREFIX}{seat}", "--model", policy["model"], "--effort", policy["effort"],
+           "--permission-mode", "auto", "--output-format", "json", "--", message]
+    try:
+        out = subprocess.run(cmd, cwd=str(cwd), capture_output=True, text=True, timeout=timeout, stdin=subprocess.DEVNULL,
+                             env=seat_env())
+    except subprocess.TimeoutExpired:
+        raise SendError(f"no reply within {timeout} s")
+    except (OSError, subprocess.SubprocessError) as exc:
+        raise SendError(f"claude did not start: {type(exc).__name__}")
+    try:
+        data = json.loads(out.stdout or "null")
+    except ValueError:
+        data = None
+    if isinstance(data, list):
+        data = next((x for x in reversed(data) if isinstance(x, dict) and x.get("type") == "result"), None)
+    if out.returncode != 0 or not isinstance(data, dict) or data.get("is_error"):
+        said = out.stderr.strip() or (str((data or {}).get("result") or "") if isinstance(data, dict) else out.stdout.strip())
+        said = " ".join(said.replace(message, "[message]").split())[:120]
+        raise SendError(f"claude exited {out.returncode}" + (f": {said}" if said else ""))
+    if data.get("session_id") not in (None, sid):
+        raise SendError("the reply came from another session")
+    return {"sent": True, "session": f"session-{sid}", "reply": str(data.get("result") or "").strip()}
+
+
 def _drain(fd: int) -> str:
     """What the process wrote to its terminal, without escape codes, as one short line."""
     chunks = []
@@ -371,6 +452,13 @@ def main(argv=None) -> int:
     s.add_argument("action", choices=["list", "on", "off"])
     s.add_argument("seats", nargs="*", help="seat keys; `off` with none lifts every seat")
     s.add_argument("--team", default=str(REPO / "TEAM.yaml"))
+    s = sub.add_parser("send", help="give a seat no Desktop process holds one assignment, headless, and print its reply")
+    s.add_argument("--seat", required=True)
+    s.add_argument("--message", required=True)
+    s.add_argument("--session", help="the session id (default: the seat's session_id in TEAM.yaml)")
+    s.add_argument("--team", default=str(REPO / "TEAM.yaml"))
+    s.add_argument("--timeout", type=int, default=600, help="seconds the seat's turn may take (600)")
+    s.add_argument("--json", action="store_true")
     a = p.parse_args(argv)
     try:
         if a.cmd == "list":
@@ -396,10 +484,25 @@ def main(argv=None) -> int:
             now = shadow_seats() if a.action == "list" else shadow_set(a.seats, a.action == "on", Path(a.team))
             print("shadow: " + (", ".join(now) if now else "none"))
             return 0
+        if a.cmd == "send":
+            result = deliver(a.seat, a.message, Path(a.team), session=a.session, timeout=a.timeout)
+            if a.json:
+                print(json.dumps(result))
+            elif result["sent"]:
+                print(result["reply"])
+            if not result["sent"]:
+                how = ("use the SendMessage tool to its Desktop session" if result["reason"] == "live"
+                       else "its turn is running: try again later")
+                print(f"claude_seats: {a.seat} is held by a Desktop process ({result['status']}); nothing sent; {how}", file=sys.stderr)
+                return 3
+            return 0
         problems = settings_check(Path(a.team))
         for line in problems:
             print(f"claude_seats: {line}", file=sys.stderr)
         return 1 if problems else 0
+    except SendError as exc:
+        print(f"claude_seats: {exc}", file=sys.stderr)
+        return 1
     except Usage as exc:
         if getattr(a, "json", False) and a.cmd == "inspect":
             print(json.dumps({"error": str(exc), "session": a.session}))

@@ -258,6 +258,76 @@ class Shadow(Case):
         self.assertEqual(self.shadow("on").returncode, 2)
 
 
+class Send(Case):
+    """`send` resumes a seat headless only when no Desktop process holds it."""
+
+    def send(self, *args, mode="ok", message="Please read the queue and reply."):
+        return self.run_py(SEATS, "send", "--team", str(self.team), "--seat", "scribe", "--message", message, *args, mode=mode)
+
+    def seed_unlisted(self, status=None):
+        """The seat's session, with a transcript that names the folder it was started in, and no live process (or one in `status`)."""
+        self.seed(listed=status is not None)
+        if status:
+            rows = json.loads(self.state.read_text())
+            rows["agents"][0]["status"] = status
+            self.state.write_text(json.dumps(rows))
+        (self.projects / "-some-folder" / f"{SID}.jsonl").write_text(json.dumps({"type": "user", "cwd": str(self.repo)}) + "\n")
+
+    def test_a_seat_with_no_process_gets_the_assignment_headless_and_its_reply_comes_back(self):
+        self.seed_unlisted()
+        r = self.send()
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(r.stdout.strip(), "STATUS: done\nARTIFACT: none\nMEASUREMENT: 1\nNEXT: wait")
+        call = [c for c in self.calls() if "resume" in c][0]
+        argv = call["argv"]
+        self.assertEqual(call["resume"], SID)
+        for flag, value in (("--resume", SID), ("--agent", "lastwar-scribe"), ("--model", "claude-test-haiku"),
+                            ("--effort", "xhigh-test"), ("--permission-mode", "auto"), ("--output-format", "json")):
+            self.assertEqual(argv[argv.index(flag) + 1], value, flag)
+        self.assertIn("-p", argv)
+        self.assertEqual(call["prompt_chars"], len("Please read the queue and reply."))
+        self.assertEqual(Path(call["cwd"]).resolve(), self.repo.resolve())          # the folder the transcript names
+        self.assertFalse(call["api_key_in_env"])
+        self.assertEqual(self.handoffs(), [])
+
+    def test_the_result_is_found_in_a_list_and_json_output_names_the_session(self):
+        self.seed_unlisted()
+        r = self.send("--json", mode="resume-array")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        out = json.loads(r.stdout)
+        self.assertEqual((out["sent"], out["session"]), (True, f"session-{SID}"))
+        self.assertTrue(out["reply"].startswith("STATUS: done"))
+
+    def test_a_seat_a_desktop_process_holds_is_never_resumed(self):
+        for status, word in (("idle", "SendMessage"), ("busy", "try again later")):
+            self.seed_unlisted(status)
+            r = self.send()
+            self.assertEqual(r.returncode, 3, r.stderr)
+            self.assertIn(word, r.stderr)
+            self.assertEqual(r.stdout.strip(), "")
+            self.assertEqual([c for c in self.calls() if "resume" in c], [])
+        self.assertEqual(json.loads(self.send("--json").stdout)["reason"], "busy")
+
+    def test_a_failed_delivery_is_exit_1_and_never_echoes_the_message(self):
+        self.seed_unlisted()
+        for mode in ("resume-fails", "resume-error", "resume-other-session"):
+            r = self.send(mode=mode, message="SECRET assignment text")
+            self.assertEqual(r.returncode, 1, mode)
+            self.assertNotIn("SECRET", r.stdout + r.stderr, mode)
+        self.assertIn("exited 1", self.send(mode="resume-fails").stderr)
+        self.assertIn("another session", self.send(mode="resume-other-session").stderr)
+
+    def test_a_signed_out_claude_an_unknown_seat_or_a_bad_session_is_a_usage_error(self):
+        self.seed_unlisted()
+        r = self.send(mode="logged-out")
+        self.assertEqual(r.returncode, 2)
+        self.assertIn("not signed in", r.stderr)
+        r = self.run_py(SEATS, "send", "--team", str(self.team), "--seat", "ghost", "--message", "x")
+        self.assertEqual((r.returncode, "not a seat" in r.stderr), (2, True))
+        self.assertEqual(self.send("--session", "nonsense").returncode, 2)
+        self.assertEqual([c for c in self.calls() if "resume" in c], [])
+
+
 class SeatAgents(Case):
     def test_the_generated_agent_files_match_the_roster(self):
         agents = REPO_TOOLS / "claude-seats" / "seat_agents.py"
