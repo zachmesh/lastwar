@@ -118,6 +118,7 @@ class Spawn(Case):
         self.assertNotIn("scribe seat", r.stdout + r.stderr)                       # the prompt text is never echoed
         self.assertEqual(self.handoffs(), [sid])
         self.assertEqual(Path(self.calls()[-1]["cwd"]).resolve(), self.repo.resolve())
+        self.assertIs(self.calls()[-1]["tty"], True)                            # claude --desktop needs a terminal, not redirected output
 
     def test_the_seat_comes_from_the_title_or_from_an_argument_and_the_default_prompt_is_its_bootstrap(self):
         (self.repo / "_seats_" / "scribe").mkdir(parents=True)
@@ -208,7 +209,7 @@ class Spawn(Case):
     def test_a_desktop_handoff_that_fails_is_exit_3_with_the_command_to_run(self):
         r = self.spawn(mode="desktop-fails")
         self.assertEqual(r.returncode, 3)
-        self.assertIn("desktop not opened (exited 1)", r.stdout)
+        self.assertIn("desktop not opened (exited 1: desktop refused)", r.stdout)
         self.assertIn("model claude-test-haiku xhigh-test (read back)", r.stdout)
         sid = r.stdout.splitlines()[0].split("session-", 1)[1]
         self.assertIn(f"claude --desktop --resume {sid}", r.stderr)

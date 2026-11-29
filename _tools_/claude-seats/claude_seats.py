@@ -29,7 +29,9 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import pty
 import re
+import select
 import shutil
 import subprocess
 import sys
@@ -266,22 +268,50 @@ def spawn(title: str, prompt: str, workspace: Path, policy: dict, seat: str | No
     return f"session-{sid}"
 
 
+def _drain(fd: int) -> str:
+    """What the process wrote to its terminal, without escape codes, as one short line."""
+    chunks = []
+    try:
+        while select.select([fd], [], [], 0.2)[0]:
+            data = os.read(fd, 4096)
+            if not data:
+                break
+            chunks.append(data)
+    except OSError:                                                   # Linux: EIO once the slave side is closed
+        pass
+    text = re.sub(r"\x1b\[[0-9;?]*[A-Za-z]", "", b"".join(chunks).decode("utf-8", "replace"))
+    return " ".join(text.split())[:120]
+
+
 def open_in_desktop(session_id: str, workspace: Path, wait: float = 20.0) -> tuple[bool, str]:
     """Hand the session to the Claude Desktop app (`claude --desktop --resume <uuid>`), which shows it in the sidebar.
 
+    `claude --desktop` refuses to run when its output is redirected ("can't run non-interactively"), so it gets a pseudo-terminal.
     The command may return at once or stay up while the app holds the session, so it runs detached: exit 0 within `wait` seconds is
-    opened, a non-zero exit is not, and still running after `wait` seconds is reported as started and left running."""
+    opened, a non-zero exit is not (with the first words it printed), and still running after `wait` seconds is reported as started
+    and left running (it keeps its terminal until this process ends)."""
     sid = bare(session_id)
     try:
-        proc = subprocess.Popen([claude_bin(), "--desktop", "--resume", sid], cwd=str(workspace), stdin=subprocess.DEVNULL,
-                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True, env=seat_env())
-    except (OSError, Usage) as exc:
+        master, slave = pty.openpty()
+    except OSError as exc:
         return False, f"{type(exc).__name__}"
+    try:
+        proc = subprocess.Popen([claude_bin(), "--desktop", "--resume", sid], cwd=str(workspace), stdin=slave, stdout=slave,
+                                stderr=slave, start_new_session=True, env=seat_env())
+    except (OSError, Usage) as exc:
+        os.close(master)
+        os.close(slave)
+        return False, f"{type(exc).__name__}"
+    os.close(slave)
     try:
         code = proc.wait(timeout=wait)
     except subprocess.TimeoutExpired:
         return True, "started, still running"
-    return (code == 0), ("opened" if code == 0 else f"exited {code}")
+    said = _drain(master)
+    os.close(master)
+    if code == 0:
+        return True, "opened"
+    return False, f"exited {code}" + (f": {said}" if said else "")
 
 
 def main(argv=None) -> int:

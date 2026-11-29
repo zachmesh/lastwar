@@ -38,9 +38,13 @@ def main(argv):
                                                                       "authMethod": "none" if MODE == "logged-out" else "claude.ai"}))
         return 0
     if "--desktop" in argv:
-        state["calls"].append({"desktop": argv[argv.index("--resume") + 1], "cwd": os.getcwd()})
+        state["calls"].append({"desktop": argv[argv.index("--resume") + 1], "cwd": os.getcwd(), "tty": os.isatty(1)})
         STATE.write_text(json.dumps(state))
+        if not os.isatty(1):                                          # like the real CLI: no redirected output
+            print("claude --desktop can't run non-interactively (redirected output)", file=sys.stderr)
+            return 1
         if MODE == "desktop-fails":
+            print("desktop refused", file=sys.stderr)
             return 1
         if MODE == "desktop-hangs":
             time.sleep(3)
