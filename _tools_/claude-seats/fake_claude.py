@@ -7,7 +7,7 @@ effort it was given, under the id it was given. `--desktop --resume ID` records 
 
 FAKE_CLAUDE_MODE: ok, drift (a turn on another model), no-turn (no transcript), start-fails (exit 3), agents-broken, desktop-fails
 (the handoff exits 1), desktop-hangs (the handoff stays up for 3 s), no-session-id (ignores --session-id like `--bg` does), logged-out
-(`auth status` says loggedIn false and starts print the expired-sign-in error), auth-unknown (`auth status` is not JSON).
+(`auth status` says loggedIn false and starts print the expired-sign-in error), auth-unknown (`auth status` is not JSON). A prompt that starts with `-` and does not follow `--` is refused as an unknown option, as the real CLI does.
 """
 import json
 import os
@@ -45,6 +45,9 @@ def main(argv):
         if MODE == "desktop-hangs":
             time.sleep(3)
         return 0
+    if argv[-1].startswith("-") and argv[-2:-1] != ["--"]:                 # like the real CLI: a prompt that looks like an option
+        print(f"error: unknown option '{argv[-1][:12]}'", file=sys.stderr)
+        return 1
     opts = dict(zip(argv[0::1], argv[1::1]))
     state["calls"].append({"argv": argv[:-1], "prompt_chars": len(argv[-1]), "cwd": os.getcwd(),
                            "api_key_in_env": any(k in os.environ for k in ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN"))})

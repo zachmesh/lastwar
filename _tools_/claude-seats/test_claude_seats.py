@@ -185,6 +185,14 @@ class Spawn(Case):
         r = self.spawn("--no-desktop", mode="auth-unknown")                         # a CLI that cannot say must not block a start
         self.assertEqual(r.returncode, 0, r.stderr)
 
+    def test_a_bootstrap_that_starts_with_frontmatter_is_passed_as_the_prompt_not_as_an_option(self):
+        self.prompt.write_text("---\ntitle: Bootstrap\n---\nYou are the scribe seat.\n")
+        r = self.spawn("--no-desktop")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        argv = self.starts()[0]["argv"]
+        self.assertEqual(argv[-1], "--")                                           # the prompt itself is the argument after it
+        self.assertEqual(self.starts()[0]["prompt_chars"], len(self.prompt.read_text()))
+
     def test_a_seat_never_gets_an_api_key_unless_asked(self):
         os.environ["ANTHROPIC_API_KEY"] = "sk-test-not-real"
         self.addCleanup(os.environ.pop, "ANTHROPIC_API_KEY", None)

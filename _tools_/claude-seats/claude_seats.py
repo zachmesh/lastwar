@@ -245,13 +245,14 @@ def spawn(title: str, prompt: str, workspace: Path, policy: dict, seat: str | No
     `claude -p --session-id <uuid> --agent lastwar-<seat> --name TITLE ...` runs the seat's first turn (its bootstrap prompt) in the
     workspace and exits, leaving a resumable session under the id given here, so the id is known without reading any listing.
     (`--bg` ignores --session-id and the session it makes is not shown in the Desktop sidebar.) `open_in_desktop` then hands the
-    session to the Desktop app. A start that fails or times out raises SpawnError, carrying the id when the session may exist."""
+    session to the Desktop app. A start that fails or times out raises SpawnError, carrying the id when the session may exist.
+    The prompt follows `--`: a bootstrap file starts with the frontmatter line `---`, which claude would read as an unknown option."""
     problem = auth_problem()
     if problem:
         raise SpawnError(problem)
     sid = str(uuid.uuid4())
     cmd = [claude_bin(), "-p", "--session-id", sid, "--name", title, "--model", policy["model"], "--effort", policy["effort"],
-           "--permission-mode", permission_mode] + (["--agent", f"{AGENT_PREFIX}{seat}"] if seat else []) + [prompt]
+           "--permission-mode", permission_mode] + (["--agent", f"{AGENT_PREFIX}{seat}"] if seat else []) + ["--", prompt]
     try:
         out = subprocess.run(cmd, cwd=str(workspace), capture_output=True, text=True, timeout=timeout, stdin=subprocess.DEVNULL,
                              env=seat_env())
