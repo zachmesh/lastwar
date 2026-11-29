@@ -302,12 +302,15 @@ def open_in_desktop(session_id: str, workspace: Path, wait: float = 20.0) -> tup
         os.close(master)
         os.close(slave)
         return False, f"{type(exc).__name__}"
-    os.close(slave)
     try:
         code = proc.wait(timeout=wait)
     except subprocess.TimeoutExpired:
+        os.close(slave)
         return True, "started, still running"
+    # The parent keeps its copy of the slave open until the output is read: on macOS a pty whose slave side is fully closed
+    # discards what the child wrote, so the reason for a failed handoff would be lost.
     said = _drain(master)
+    os.close(slave)
     os.close(master)
     if code == 0:
         return True, "opened"
