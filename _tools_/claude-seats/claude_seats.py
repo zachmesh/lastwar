@@ -280,15 +280,15 @@ def agent_problems(team: Path, seat: str, project=None) -> list[str]:
     return out
 
 
-BYPASS_MODE, OPERATOR_MODE = "bypassPermissions", "auto"
+BYPASS_MODE, SAFE_MODE = "bypassPermissions", "auto"
 
 
 def seat_permission_mode(seat, shadow: bool = False) -> str:
-    """The permission mode a seat's claude process starts in (owner order 2026-11-29 19:50Z): bypassPermissions for every seat but the
-    operator, which keeps auto because it alone sends input to the game. A shadow seat, and a start with no seat, keep auto too: a
-    shadow seat's read-only Bash rests on the auto check. The hooks and the deny rules hold in either mode."""
-    if not seat or seat == "operator" or shadow or seat in shadow_seats():
-        return OPERATOR_MODE
+    """The permission mode a seat's claude process starts in: bypassPermissions for every seat, the operator included (owner orders
+    2026-11-29 19:50Z and 2026-11-30 16:29Z). A shadow seat and a start with no seat keep auto: a shadow seat's read-only Bash rests on
+    the auto check. The hooks and the deny rules hold in either mode."""
+    if not seat or shadow or seat in shadow_seats():
+        return SAFE_MODE
     return BYPASS_MODE
 
 

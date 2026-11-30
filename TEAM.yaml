@@ -182,8 +182,8 @@ seats:
     handover_ref: _seats_/coordinator/handover.md
   - key: operator
     principal: zhenc
-    session_id: session-4edea824-5b27-40e3-90bc-1a5089dc5c96
-    session_started: '2026-11-29T19:23:24Z'
+    session_id: session-2a80c437-27cf-47fd-94f2-f3fc847abe94
+    session_started: '2026-11-30T16:30:26Z'
     title: '[Last War] Operator'
     assignment: assigned
     roles:
