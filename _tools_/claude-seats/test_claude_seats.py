@@ -330,7 +330,7 @@ class Send(Case):
 
 
 class PermissionMode(Case):
-    """Owner order 2026-11-29 19:50Z: every seat starts in bypassPermissions; the operator, a shadow seat and a seatless start in auto."""
+    """Owner orders 2026-11-29 19:50Z and 2026-11-30 16:29Z: every seat starts in bypassPermissions; a shadow seat and a seatless start in auto."""
 
     def mode_of(self, argv):
         return argv[argv.index("--permission-mode") + 1]
@@ -341,9 +341,9 @@ class PermissionMode(Case):
         os.environ["LASTWAR_STATE_DIR"] = str(self.tmp / "mode-state")
         try:
             import claude_seats as seats
-            for seat in ("coordinator", "integrator", "scribe", "planner", "strategist", "researcher", "scout", "coach", "toolsmith"):
+            for seat in ("coordinator", "integrator", "scribe", "planner", "strategist", "researcher", "scout", "coach", "toolsmith",
+                         "operator"):
                 self.assertEqual(seats.seat_permission_mode(seat), "bypassPermissions", seat)
-            self.assertEqual(seats.seat_permission_mode("operator"), "auto")
             self.assertEqual(seats.seat_permission_mode(None), "auto")
             self.assertEqual(seats.seat_permission_mode("planner", shadow=True), "auto")
         finally:
