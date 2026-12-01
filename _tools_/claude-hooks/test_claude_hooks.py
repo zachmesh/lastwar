@@ -243,6 +243,40 @@ class ComputerUse(Case):
         self.assertIn("ledger could not be written", self.denied(self.call()))
 
 
+class SharedToken(ComputerUse):
+    """The seats work in a linked worktree while queue.py keeps the device token in the main checkout: the guard reads it there."""
+
+    def setUp(self):
+        super().setUp()
+        self.main = self.tmp / "main"
+        (self.main / "_queue_" / "claimed").mkdir(parents=True)
+        (self.main / "_queue_" / "claimed" / ".gitkeep").write_text("")
+        git = ["git", "-C", str(self.main), "-c", "user.name=t", "-c", "user.email=t@example.com"]
+        for args in (["init", "-q", "-b", "main"], ["add", "-A"], ["commit", "-q", "-m", "x"],
+                     ["worktree", "add", "-q", str(self.tmp / "wt")]):
+            subprocess.run(git + args, check=True, capture_output=True)
+        shutil.rmtree(self.repo)
+        self.repo = self.tmp / "wt"
+        (self.repo / "TEAM.yaml").write_text(TEAM)
+
+    def token(self, holder, minutes=15, where="main", **extra):
+        root = self.main if where == "main" else self.repo
+        body = f"---\nclaimed_by: {holder}\nclaimed_at: {stamp(-1)}\nlease_until: {stamp(minutes)}\n"
+        body += "".join(f"{k}: {v}\n" for k, v in extra.items()) + "---\n\n# Device token\n"
+        (root / "_queue_" / "claimed").mkdir(parents=True, exist_ok=True)
+        (root / "_queue_" / "claimed" / "device-token.md").write_text(body)
+
+    def test_a_token_taken_in_the_main_checkout_is_seen_from_the_worktree(self):
+        self.token("operator")
+        self.assertIsNone(self.denied(self.call()))
+
+    def test_a_stale_copy_in_the_worktree_is_not_trusted(self):
+        self.token("operator", where="worktree")
+        self.assertIn("token-acquire", self.denied(self.call()))          # the main checkout holds none
+        self.token("operator", minutes=-5)
+        self.assertIn("ended at", self.denied(self.call()))               # the main checkout's lease is the one that counts
+
+
 class Heartbeat(Case):
     def beat(self, event, **extra):
         return self.run_hook("heartbeat.py", {"session_id": SID, "hook_event_name": event, "agent_type": "lastwar-scribe", **extra})

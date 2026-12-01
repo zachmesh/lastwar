@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import subprocess
 import sys
 from datetime import datetime, timezone
 from pathlib import Path
@@ -172,10 +173,30 @@ def in_write_scope(rel: str, include: list[str], exclude: list[str]) -> tuple[bo
 
 # --- the device token -----------------------------------------------------------------------------------------------
 
-def read_token(repo: Path) -> dict:
-    """The fields of _queue_/claimed/device-token.md (queue.py token-acquire), or {} when no token is held."""
+def shared_queue_dir(repo: Path):
+    """The main checkout's _queue_ folder when `repo` is a linked worktree of a repository whose main checkout holds one, else None.
+
+    queue.py keeps the device token there (its _shared_token_home), so every worktree of the repository sees the same lease; the
+    seats work in a worktree, and a hook that looked only under its own root never saw the token the operator had just taken.
+    """
     try:
-        text = (repo / "_queue_" / "claimed" / "device-token.md").read_text(encoding="utf-8")
+        out = subprocess.run(["git", "-C", str(repo), "rev-parse", "--git-common-dir"], capture_output=True, text=True, timeout=10)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    common = out.stdout.strip() if out.returncode == 0 else ""
+    if not common:
+        return None
+    common = Path(os.path.normpath(common if os.path.isabs(common) else str(Path(repo) / common)))
+    queue = common.parent / "_queue_"
+    return queue if common.name == ".git" and queue.is_dir() else None
+
+
+def read_token(repo: Path) -> dict:
+    """The fields of _queue_/claimed/device-token.md (queue.py token-acquire), or {} when no token is held. A repository with a
+    main checkout is read there, not in the worktree, so a stale copy in a worktree is never trusted."""
+    queue = shared_queue_dir(repo) or (repo / "_queue_")
+    try:
+        text = (queue / "claimed" / "device-token.md").read_text(encoding="utf-8")
     except OSError:
         return {}
     fields = {}

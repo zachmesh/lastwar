@@ -1,8 +1,8 @@
 ---
 title: Claude Hooks
 created: 2026-11-28T10:00:00Z
-modified: 2026-11-29T19:10:00Z
-version: 0.2.0
+modified: 2026-12-01T02:40:00Z
+version: 0.2.1
 description: The Claude Code hooks that hold a seat to its write scope, keep computer use to the operator's device-token lease, and write each seat's heartbeat
 ---
 
@@ -31,7 +31,7 @@ first. The shell is not covered; the integrator's pull-request scope check is th
 logged as `error`. `LASTWAR_SCOPE_MODE=warn` logs a refusal and lets the write through (pilot debugging). A seat listed in `<state>/shadow.json` (`claude_seats.py shadow`) is read-only until the cutover: no write, not even its own folders, and no schedule.
 
 **Computer use.** Allowed only to the operator seat while `_queue_/claimed/device-token.md` holds a live lease whose `claimed_by` is
-`operator`, the session id or `session-<id>` (`queue.py token-acquire --executor operator`). It fails closed, the owner's own sessions
+`operator`, the session id or `session-<id>` (`queue.py token-acquire --executor operator`). From a worktree the guard reads the main checkout's token, as queue.py does. It fails closed, the owner's own sessions
 included. Every call is a row in `<state>/cu-ledger.jsonl`: tool name, seat, session, verdict, reason; never the arguments. The agent
 files also deny `mcp__computer-use` to every other seat, and the settings deny `_tools_/cu_bridge.py` and pushes to `main`.
 
